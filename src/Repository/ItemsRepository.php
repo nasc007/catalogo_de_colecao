@@ -16,12 +16,16 @@ final class ItemsRepository
     /**
      * @return array{items: list<array<string, mixed>>, pagination: array<string, int>, summary: array<string, int|string>}
      */
-    public function search(array $filters, int $page, int $perPage): array
+    public function search(int $userId, array $filters, int $page, int $perPage): array
     {
         [$where, $parameters] = $this->buildFilters($filters);
         $joins = ' FROM items i
-            INNER JOIN categories c ON c.id = i.category_id
-            LEFT JOIN locations l ON l.id = i.location_id';
+            INNER JOIN categories c ON c.id = i.category_id AND c.user_id = i.user_id
+            LEFT JOIN locations l ON l.id = i.location_id AND l.user_id = i.user_id';
+        $where = $where === ''
+            ? ' WHERE i.user_id = :user_id'
+            : $where . ' AND i.user_id = :user_id';
+        $parameters['user_id'] = $userId;
 
         $summaryStatement = $this->pdo->prepare(
             'SELECT COUNT(*) AS total, COALESCE(SUM(i.purchase_price), 0.00) AS total_value'
@@ -33,7 +37,10 @@ final class ItemsRepository
 
         $offset = ($page - 1) * $perPage;
         $itemsStatement = $this->pdo->prepare(
-            'SELECT i.*, c.name AS category_name, l.name AS location_name'
+            'SELECT i.id, i.title, i.sku, i.subtitle_or_brand, i.category_id,
+                    i.location_id, i.condition_status, i.purchase_price,
+                    i.purchase_date, i.image_path, i.notes, i.created_at,
+                    i.updated_at, c.name AS category_name, l.name AS location_name'
             . $joins . $where
             . ' ORDER BY i.created_at DESC, i.id DESC LIMIT :limit OFFSET :offset'
         );
@@ -59,48 +66,51 @@ final class ItemsRepository
         ];
     }
 
-    public function findById(int $id): ?array
+    public function findById(int $userId, int $id): ?array
     {
         $statement = $this->pdo->prepare(
-            'SELECT i.*, c.name AS category_name, l.name AS location_name
+            'SELECT i.id, i.title, i.sku, i.subtitle_or_brand, i.category_id,
+                    i.location_id, i.condition_status, i.purchase_price,
+                    i.purchase_date, i.image_path, i.notes, i.created_at,
+                    i.updated_at, c.name AS category_name, l.name AS location_name
              FROM items i
-             INNER JOIN categories c ON c.id = i.category_id
-             LEFT JOIN locations l ON l.id = i.location_id
-             WHERE i.id = :id'
+             INNER JOIN categories c ON c.id = i.category_id AND c.user_id = i.user_id
+             LEFT JOIN locations l ON l.id = i.location_id AND l.user_id = i.user_id
+             WHERE i.user_id = :user_id AND i.id = :id'
         );
-        $statement->execute(['id' => $id]);
+        $statement->execute(['user_id' => $userId, 'id' => $id]);
         $item = $statement->fetch();
 
         return $item === false ? null : $item;
     }
 
-    public function categoryExists(int $id): bool
+    public function categoryExists(int $userId, int $id): bool
     {
-        return $this->exists('categories', $id);
+        return $this->exists('categories', $userId, $id);
     }
 
-    public function locationExists(int $id): bool
+    public function locationExists(int $userId, int $id): bool
     {
-        return $this->exists('locations', $id);
+        return $this->exists('locations', $userId, $id);
     }
 
-    public function create(array $item): int
+    public function create(int $userId, array $item): int
     {
         $statement = $this->pdo->prepare(
             'INSERT INTO items (
-                title, sku, subtitle_or_brand, category_id, location_id,
+                user_id, title, sku, subtitle_or_brand, category_id, location_id,
                 condition_status, purchase_price, purchase_date, notes
             ) VALUES (
-                :title, :sku, :subtitle_or_brand, :category_id, :location_id,
+                :user_id, :title, :sku, :subtitle_or_brand, :category_id, :location_id,
                 :condition_status, :purchase_price, :purchase_date, :notes
             )'
         );
-        $statement->execute($item);
+        $statement->execute(['user_id' => $userId, ...$item]);
 
         return (int) $this->pdo->lastInsertId();
     }
 
-    public function update(int $id, array $item): void
+    public function update(int $userId, int $id, array $item): void
     {
         $statement = $this->pdo->prepare(
             'UPDATE items SET
@@ -113,15 +123,17 @@ final class ItemsRepository
                 purchase_price = :purchase_price,
                 purchase_date = :purchase_date,
                 notes = :notes
-             WHERE id = :id'
+             WHERE id = :id AND user_id = :user_id'
         );
-        $statement->execute([...$item, 'id' => $id]);
+        $statement->execute([...$item, 'id' => $id, 'user_id' => $userId]);
     }
 
-    public function delete(int $id): void
+    public function delete(int $userId, int $id): void
     {
-        $statement = $this->pdo->prepare('DELETE FROM items WHERE id = :id');
-        $statement->execute(['id' => $id]);
+        $statement = $this->pdo->prepare(
+            'DELETE FROM items WHERE id = :id AND user_id = :user_id'
+        );
+        $statement->execute(['id' => $id, 'user_id' => $userId]);
     }
 
     /**
@@ -180,12 +192,12 @@ final class ItemsRepository
         }
     }
 
-    private function exists(string $table, int $id): bool
+    private function exists(string $table, int $userId, int $id): bool
     {
         $statement = $this->pdo->prepare(
-            'SELECT 1 FROM ' . $table . ' WHERE id = :id LIMIT 1'
+            'SELECT 1 FROM ' . $table . ' WHERE user_id = :user_id AND id = :id LIMIT 1'
         );
-        $statement->execute(['id' => $id]);
+        $statement->execute(['user_id' => $userId, 'id' => $id]);
 
         return $statement->fetchColumn() !== false;
     }

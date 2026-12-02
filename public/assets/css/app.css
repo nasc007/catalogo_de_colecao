@@ -91,6 +91,15 @@ button:disabled {
   gap: 18px;
 }
 
+.current-user-label {
+  max-width: 180px;
+  overflow: hidden;
+  color: var(--color-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .connection-status {
   gap: 8px;
   color: var(--color-muted);
@@ -178,6 +187,98 @@ button:disabled {
   width: min(1180px, calc(100% - 32px));
   margin: 0 auto;
   padding: 36px 0 64px;
+}
+
+.auth-panel {
+  display: grid;
+  min-height: min(680px, calc(100vh - 150px));
+  place-items: center;
+}
+
+.auth-card {
+  width: min(440px, 100%);
+  padding: clamp(22px, 5vw, 36px);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+}
+
+.auth-card h1 {
+  margin-bottom: 8px;
+  font-size: clamp(24px, 4vw, 30px);
+  letter-spacing: -0.035em;
+}
+
+.auth-description {
+  margin-bottom: 24px;
+  color: var(--color-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.auth-form,
+.auth-form .form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.auth-form .form-field {
+  gap: 7px;
+}
+
+.auth-form input {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 11px;
+  border: 1px solid var(--color-border);
+  border-radius: 9px;
+  background: #FFFFFF;
+  color: var(--color-text);
+  font-size: 13px;
+}
+
+.auth-submit {
+  width: 100%;
+  margin-top: 3px;
+}
+
+.auth-alternatives {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  margin-top: 20px;
+}
+
+.auth-toggle {
+  padding: 4px;
+  border: 0;
+  background: transparent;
+  color: var(--color-primary);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.auth-toggle:hover {
+  text-decoration: underline;
+}
+
+.google-auth {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding-top: 15px;
+  border-top: 1px solid var(--color-border);
+  color: var(--color-muted);
+  font-size: 11px;
+}
+
+#googleButton {
+  min-height: 40px;
 }
 
 .page-intro {
@@ -917,6 +1018,10 @@ p {
     gap: 10px;
   }
 
+  .current-user-label {
+    display: none;
+  }
+
   .connection-status {
     gap: 6px;
     font-size: 0;
@@ -941,6 +1046,14 @@ p {
   .page-content {
     width: calc(100% - 24px);
     padding-top: 26px;
+  }
+
+  .auth-panel {
+    min-height: calc(100vh - 120px);
+  }
+
+  .auth-card {
+    padding: 22px 18px;
   }
 
   .page-intro {

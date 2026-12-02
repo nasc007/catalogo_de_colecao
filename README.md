@@ -9,6 +9,8 @@ PWA responsivo para catalogar e consultar itens de uma coleção, com API REST e
 - Criação rápida de categorias e locais pela interface.
 - Alternância entre visualização em grade e lista.
 - PWA instalável, cache da interface e consulta dos últimos dados salvos quando estiver offline.
+- Cadastro e login por e-mail/senha; login Google opcional.
+- Coleções, categorias e locais isolados por usuário, com sessão segura e proteção CSRF.
 
 ## Requisitos
 
@@ -34,6 +36,9 @@ Edite `.env` com os dados do seu MySQL. Não versione esse arquivo:
 APP_ENV=development
 APP_DEBUG=true
 CORS_ALLOWED_ORIGINS=http://localhost,http://127.0.0.1
+APP_KEY=
+SESSION_COOKIE_SECURE=false
+GOOGLE_CLIENT_ID=
 
 DB_HOST=127.0.0.1
 DB_PORT=3306
@@ -41,6 +46,14 @@ DB_DATABASE=catalogo
 DB_USERNAME=seu_usuario
 DB_PASSWORD=sua_senha
 ```
+
+Gere uma chave para proteção dos limites de tentativas e informe o valor em `APP_KEY`:
+
+```powershell
+php -r "echo bin2hex(random_bytes(32)), PHP_EOL;"
+```
+
+Em produção, use HTTPS, `APP_DEBUG=false` e `SESSION_COOKIE_SECURE=true`. Restrinja `CORS_ALLOWED_ORIGINS` às origens confiáveis.
 
 Crie o banco e importe o esquema **uma única vez**, em uma base vazia:
 
@@ -56,7 +69,17 @@ No Windows, a partir da raiz do projeto, importe o arquivo usando o cliente MySQ
 cmd /c "mysql -u SEU_USUARIO -p catalogo < sql\001_initial_schema.sql"
 ```
 
-Se as tabelas já existem, pule a importação do esquema. O script não é uma migração idempotente.
+Para um banco novo, importe `sql\001_initial_schema.sql`. O script não é idempotente.
+
+Se você criou as tabelas com a versão anterior do projeto, confirme primeiro que `items`, `categories` e `locations` continuam vazias e importe **uma única vez** `sql\002_multi_user_auth.sql`:
+
+```powershell
+cmd /c "mysql -u SEU_USUARIO -p catalogo < sql\002_multi_user_auth.sql"
+```
+
+A migração adiciona `users`, limites de tentativas e vínculos de propriedade. Ela pressupõe as tabelas originais vazias; se já houver registros, não a execute antes de definir e aplicar um plano explícito de atribuição de proprietário.
+
+Para habilitar login Google, crie um OAuth Client ID do tipo Web no Google Cloud Console, inclua a origem HTTPS do PWA em “Authorized JavaScript origins” e defina `GOOGLE_CLIENT_ID` no `.env`. Sem esse valor, o login com e-mail/senha continua disponível. Não é necessário armazenar um Client Secret no servidor para esse fluxo.
 
 Inicie o servidor local:
 
@@ -96,9 +119,18 @@ Todas as rotas da API usam JSON. Erros seguem o formato:
 }
 ```
 
+Mantenha o cookie recebido em `GET /api/auth/csrf` e envie o valor de `data.csrf_token` no cabeçalho `X-CSRF-Token` em todas as requisições de escrita. Cadastro e login retornam um token novo após renovar a sessão. Senhas por e-mail devem ter entre 12 e 72 bytes.
+
 | Método | Rota | Descrição |
 |---|---|---|
 | `GET` | `/api/health` | Verifica se a API está respondendo |
+| `GET` | `/api/auth/csrf` | Cria/retorna token CSRF da sessão |
+| `GET` | `/api/auth/config` | Informa se o login Google está configurado |
+| `GET` | `/api/auth/me` | Retorna o usuário autenticado |
+| `POST` | `/api/auth/register` | Cria conta e inicia sessão |
+| `POST` | `/api/auth/login` | Inicia sessão por e-mail/senha |
+| `POST` | `/api/auth/google` | Valida ID token Google no servidor |
+| `POST` | `/api/auth/logout` | Encerra a sessão |
 | `GET` | `/api/items` | Lista e filtra itens |
 | `POST` | `/api/items` | Cria um item |
 | `GET` | `/api/items/{id}` | Consulta um item |
@@ -147,6 +179,16 @@ Content-Type: application/json
 
 Crie categorias e locais antes de referenciá-los em itens. Condições aceitas: `new`, `excellent`, `good`, `fair`, `poor` e `damaged`.
 
+## Contas e privacidade
+
+As rotas de itens, categorias e locais exigem sessão autenticada. A sessão fica em cookie `HttpOnly`, com `SameSite=Lax`; em produção também deve usar `Secure`. Escritas exigem o cabeçalho `X-CSRF-Token`, e tentativas de autenticação são limitadas por IP e identificador.
+
+O `user_id` é aplicado em todas as consultas e gravações. Chaves estrangeiras compostas também impedem que um item de uma conta aponte para categoria ou local de outra. Usuários não podem descobrir ou alterar itens de terceiros; IDs pertencentes a outra conta retornam como não encontrados.
+
+O PWA particiona o cache offline por conta e o remove ao sair. A cópia offline é somente leitura e permanece armazenada no dispositivo até o logout; não use dispositivos compartilhados sem encerrar a sessão. A API e o app devem ser servidos pela mesma origem para que o cookie de sessão seja enviado corretamente.
+
+O cadastro por e-mail não confirma a propriedade do endereço e ainda não há recuperação de senha. Contas Google e senha não são vinculadas automaticamente quando compartilham um e-mail; isso evita tomar uma conta que foi criada sem verificação. Planeje verificação de e-mail e recuperação antes de abrir o cadastro ao público geral.
+
 ## Estrutura
 
 ```text
@@ -161,8 +203,6 @@ storage/uploads/        Diretório reservado para arquivos enviados
 
 ## Modo offline e limitações
 
-O service worker mantém a interface disponível e o navegador guarda localmente os últimos dados recebidos. Sem conexão, a consulta é somente leitura; operações de escrita ficam desabilitadas e não são sincronizadas depois.
+O service worker mantém a interface disponível e o navegador guarda localmente os últimos dados recebidos por conta. Um usuário que já entrou nesse navegador pode consultar seus últimos dados salvos quando estiver offline; operações de escrita ficam desabilitadas e não são sincronizadas depois.
 
 A seleção de foto oferece pré-visualização local, mas o servidor ainda não recebe nem processa imagens. Histórico de alterações também não está implementado. Consulte [docs/future-work.md](docs/future-work.md) para as pendências.
-
-> **Segurança:** a API ainda não implementa autenticação ou autorização. Não a exponha à internet antes de adicionar esses controles e restringir `CORS_ALLOWED_ORIGINS` às origens necessárias.

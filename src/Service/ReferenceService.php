@@ -14,17 +14,17 @@ final class ReferenceService
     {
     }
 
-    public function categories(): array
+    public function categories(int $userId): array
     {
-        return $this->references->categories();
+        return $this->references->categories($userId);
     }
 
-    public function locations(): array
+    public function locations(int $userId): array
     {
-        return $this->references->locations();
+        return $this->references->locations($userId);
     }
 
-    public function createCategory(array $input): array
+    public function createCategory(int $userId, array $input): array
     {
         $this->assertFields($input, ['name']);
         $name = $this->text($input['name'] ?? null, 'name', 120, true);
@@ -38,7 +38,7 @@ final class ReferenceService
         }
 
         try {
-            $id = $this->references->createCategory($name, $slug);
+            $id = $this->references->createCategory($userId, $name, $slug);
         } catch (PDOException $exception) {
             if (($exception->errorInfo[1] ?? null) === 1062) {
                 throw new ApiException(409, 'Já existe uma categoria com esse nome.', 'duplicate_category');
@@ -46,18 +46,18 @@ final class ReferenceService
             throw $exception;
         }
 
-        return $this->references->category($id)
+        return $this->references->category($userId, $id)
             ?? throw new \RuntimeException('A categoria criada não foi encontrada.');
     }
 
-    public function createLocation(array $input): array
+    public function createLocation(int $userId, array $input): array
     {
         $this->assertFields($input, ['name', 'description']);
         $name = $this->text($input['name'] ?? null, 'name', 120, true);
         $description = $this->text($input['description'] ?? null, 'description', 500, false);
 
         try {
-            $id = $this->references->createLocation($name, $description);
+            $id = $this->references->createLocation($userId, $name, $description);
         } catch (PDOException $exception) {
             if (($exception->errorInfo[1] ?? null) === 1062) {
                 throw new ApiException(409, 'Já existe um local com esse nome.', 'duplicate_location');
@@ -65,7 +65,7 @@ final class ReferenceService
             throw $exception;
         }
 
-        return $this->references->location($id)
+        return $this->references->location($userId, $id)
             ?? throw new \RuntimeException('O local criado não foi encontrado.');
     }
 

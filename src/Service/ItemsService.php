@@ -17,7 +17,7 @@ final class ItemsService
     {
     }
 
-    public function search(array $query): array
+    public function search(int $userId, array $query): array
     {
         $filters = [];
         $search = $query['q'] ?? '';
@@ -52,32 +52,32 @@ final class ItemsService
             throw new ApiException(422, 'per_page não pode ser maior que 100.', 'validation_error');
         }
 
-        return $this->items->search($filters, $page, $perPage);
+        return $this->items->search($userId, $filters, $page, $perPage);
     }
 
-    public function get(int $id): array
+    public function get(int $userId, int $id): array
     {
-        return $this->items->findById($id)
+        return $this->items->findById($userId, $id)
             ?? throw new ApiException(404, 'Item não encontrado.', 'item_not_found');
     }
 
-    public function create(array $input): array
+    public function create(int $userId, array $input): array
     {
         $item = $this->normalize($input);
-        $this->assertReferences($item);
+        $this->assertReferences($userId, $item);
 
         try {
-            $id = $this->items->create($item);
+            $id = $this->items->create($userId, $item);
         } catch (PDOException $exception) {
             $this->rethrowIntegrityConflict($exception);
         }
 
-        return $this->get($id);
+        return $this->get($userId, $id);
     }
 
-    public function update(int $id, array $input, bool $partial): array
+    public function update(int $userId, int $id, array $input, bool $partial): array
     {
-        $current = $this->get($id);
+        $current = $this->get($userId, $id);
         $itemFields = [
             'title',
             'sku',
@@ -92,21 +92,21 @@ final class ItemsService
         $currentData = array_intersect_key($current, array_flip($itemFields));
         $merged = $partial ? array_replace($currentData, $input) : $input;
         $item = $this->normalize($merged);
-        $this->assertReferences($item);
+        $this->assertReferences($userId, $item);
 
         try {
-            $this->items->update($id, $item);
+            $this->items->update($userId, $id, $item);
         } catch (PDOException $exception) {
             $this->rethrowIntegrityConflict($exception);
         }
 
-        return $this->get($id);
+        return $this->get($userId, $id);
     }
 
-    public function delete(int $id): void
+    public function delete(int $userId, int $id): void
     {
-        $this->get($id);
-        $this->items->delete($id);
+        $this->get($userId, $id);
+        $this->items->delete($userId, $id);
     }
 
     private function normalize(array $input): array
@@ -182,12 +182,13 @@ final class ItemsService
         return $data;
     }
 
-    private function assertReferences(array $item): void
+    private function assertReferences(int $userId, array $item): void
     {
-        if (!$this->items->categoryExists($item['category_id'])) {
+        if (!$this->items->categoryExists($userId, $item['category_id'])) {
             throw new ApiException(422, 'Categoria não encontrada.', 'invalid_category');
         }
-        if ($item['location_id'] !== null && !$this->items->locationExists($item['location_id'])) {
+        if ($item['location_id'] !== null
+            && !$this->items->locationExists($userId, $item['location_id'])) {
             throw new ApiException(422, 'Local não encontrado.', 'invalid_location');
         }
     }

@@ -23,7 +23,9 @@
         <span class="status-dot" aria-hidden="true"></span>
         <span id="connectionLabel">Conectando</span>
       </span>
-      <button class="button button-primary" id="addItemButton" type="button">
+      <span class="current-user-label" id="currentUserLabel" hidden></span>
+      <button class="button button-quiet" id="logoutButton" type="button" hidden>Sair</button>
+      <button class="button button-primary" id="addItemButton" type="button" hidden>
         <span aria-hidden="true">+</span>
         <span>Novo item</span>
       </button>
@@ -31,99 +33,133 @@
   </header>
 
   <main class="page-content">
-    <section class="page-intro" aria-labelledby="pageTitle">
-      <div>
+    <section class="auth-panel" id="authPanel" aria-labelledby="authTitle" hidden>
+      <div class="auth-card">
         <p class="eyebrow">CATÁLOGO PESSOAL</p>
-        <h1 id="pageTitle">Sua coleção, organizada.</h1>
-        <p class="intro-copy">Encontre, consulte e atualize seus itens em poucos segundos.</p>
+        <h1 id="authTitle">Entre na sua conta</h1>
+        <p class="auth-description" id="authDescription">Acesse sua coleção privada de qualquer dispositivo.</p>
+        <form id="authForm" class="auth-form">
+          <label class="form-field" id="displayNameField" hidden>
+            <span>Seu nome</span>
+            <input id="authDisplayName" name="display_name" type="text" maxlength="120" autocomplete="name">
+          </label>
+          <label class="form-field">
+            <span>E-mail</span>
+            <input id="authEmail" name="email" type="email" maxlength="254" autocomplete="email" required>
+          </label>
+          <label class="form-field">
+            <span>Senha</span>
+            <input id="authPassword" name="password" type="password" minlength="12" maxlength="72" autocomplete="current-password" required>
+            <small class="field-help" id="passwordHelp" hidden>Use pelo menos 12 caracteres.</small>
+          </label>
+          <p class="form-error" id="authError" role="alert" hidden></p>
+          <button class="button button-primary auth-submit" id="authSubmit" type="submit">Entrar</button>
+        </form>
+        <div class="auth-alternatives">
+          <button class="auth-toggle" id="authToggle" type="button">Criar uma conta</button>
+          <div class="google-auth" id="googleAuth" hidden>
+            <span>ou</span>
+            <div id="googleButton"></div>
+          </div>
+        </div>
       </div>
     </section>
 
-    <section class="collection-panel" aria-label="Busca e filtros da coleção">
-      <div class="search-wrap">
-        <label class="sr-only" for="searchInput">Buscar na coleção</label>
-        <svg class="search-icon" aria-hidden="true" viewBox="0 0 24 24">
-          <circle cx="10.8" cy="10.8" r="6.8"></circle>
-          <path d="m16 16 4.5 4.5"></path>
-        </svg>
-        <input id="searchInput" type="search" placeholder="Buscar por nome, código, marca, notas ou local" autocomplete="off">
-        <kbd class="search-hint" aria-hidden="true">/</kbd>
-      </div>
+    <div id="appContent" hidden>
+      <section class="page-intro" aria-labelledby="pageTitle">
+        <div>
+          <p class="eyebrow">CATÁLOGO PESSOAL</p>
+          <h1 id="pageTitle">Sua coleção, organizada.</h1>
+          <p class="intro-copy">Encontre, consulte e atualize seus itens em poucos segundos.</p>
+        </div>
+      </section>
 
-      <div class="filter-row">
-        <label class="filter-control">
-          <span>Categoria</span>
-          <select id="categoryFilter">
-            <option value="">Todas</option>
-          </select>
-        </label>
-        <label class="filter-control">
-          <span>Condição</span>
-          <select id="conditionFilter">
-            <option value="">Todas</option>
-            <option value="new">Novo</option>
-            <option value="excellent">Excelente</option>
-            <option value="good">Bom</option>
-            <option value="fair">Regular</option>
-            <option value="poor">Ruim</option>
-            <option value="damaged">Danificado</option>
-          </select>
-        </label>
-        <label class="filter-control">
-          <span>Local</span>
-          <select id="locationFilter">
-            <option value="">Todos</option>
-          </select>
-        </label>
-      </div>
-    </section>
-
-    <section class="collection-toolbar" aria-label="Resumo da coleção">
-      <div class="collection-summary" aria-live="polite">
-        <strong id="itemCount">— itens</strong>
-        <span class="summary-divider" aria-hidden="true"></span>
-        <span id="totalValue">Total: —</span>
-      </div>
-      <div class="view-switch" role="group" aria-label="Modo de visualização">
-        <button class="view-button is-selected" id="gridViewButton" type="button" aria-pressed="true" aria-label="Visualizar em grade" title="Grade">
-          <svg aria-hidden="true" viewBox="0 0 20 20">
-            <rect x="2.5" y="2.5" width="6" height="6" rx="1"></rect>
-            <rect x="11.5" y="2.5" width="6" height="6" rx="1"></rect>
-            <rect x="2.5" y="11.5" width="6" height="6" rx="1"></rect>
-            <rect x="11.5" y="11.5" width="6" height="6" rx="1"></rect>
+      <section class="collection-panel" aria-label="Busca e filtros da coleção">
+        <div class="search-wrap">
+          <label class="sr-only" for="searchInput">Buscar na coleção</label>
+          <svg class="search-icon" aria-hidden="true" viewBox="0 0 24 24">
+            <circle cx="10.8" cy="10.8" r="6.8"></circle>
+            <path d="m16 16 4.5 4.5"></path>
           </svg>
-        </button>
-        <button class="view-button" id="listViewButton" type="button" aria-pressed="false" aria-label="Visualizar em lista" title="Lista">
-          <svg aria-hidden="true" viewBox="0 0 20 20">
-            <path d="M7.5 4h10M7.5 10h10M7.5 16h10"></path>
-            <circle cx="3.5" cy="4" r=".75"></circle>
-            <circle cx="3.5" cy="10" r=".75"></circle>
-            <circle cx="3.5" cy="16" r=".75"></circle>
-          </svg>
-        </button>
-      </div>
-    </section>
+          <input id="searchInput" type="search" placeholder="Buscar por nome, código, marca, notas ou local" autocomplete="off">
+          <kbd class="search-hint" aria-hidden="true">/</kbd>
+        </div>
 
-    <div class="offline-notice" id="offlineNotice" role="status" hidden>
-      <strong>Você está offline.</strong>
-      <span>Exibindo os últimos itens salvos neste dispositivo. Alterações precisam de conexão.</span>
+        <div class="filter-row">
+          <label class="filter-control">
+            <span>Categoria</span>
+            <select id="categoryFilter">
+              <option value="">Todas</option>
+            </select>
+          </label>
+          <label class="filter-control">
+            <span>Condição</span>
+            <select id="conditionFilter">
+              <option value="">Todas</option>
+              <option value="new">Novo</option>
+              <option value="excellent">Excelente</option>
+              <option value="good">Bom</option>
+              <option value="fair">Regular</option>
+              <option value="poor">Ruim</option>
+              <option value="damaged">Danificado</option>
+            </select>
+          </label>
+          <label class="filter-control">
+            <span>Local</span>
+            <select id="locationFilter">
+              <option value="">Todos</option>
+            </select>
+          </label>
+        </div>
+      </section>
+
+      <section class="collection-toolbar" aria-label="Resumo da coleção">
+        <div class="collection-summary" aria-live="polite">
+          <strong id="itemCount">— itens</strong>
+          <span class="summary-divider" aria-hidden="true"></span>
+          <span id="totalValue">Total: —</span>
+        </div>
+        <div class="view-switch" role="group" aria-label="Modo de visualização">
+          <button class="view-button is-selected" id="gridViewButton" type="button" aria-pressed="true" aria-label="Visualizar em grade" title="Grade">
+            <svg aria-hidden="true" viewBox="0 0 20 20">
+              <rect x="2.5" y="2.5" width="6" height="6" rx="1"></rect>
+              <rect x="11.5" y="2.5" width="6" height="6" rx="1"></rect>
+              <rect x="2.5" y="11.5" width="6" height="6" rx="1"></rect>
+              <rect x="11.5" y="11.5" width="6" height="6" rx="1"></rect>
+            </svg>
+          </button>
+          <button class="view-button" id="listViewButton" type="button" aria-pressed="false" aria-label="Visualizar em lista" title="Lista">
+            <svg aria-hidden="true" viewBox="0 0 20 20">
+              <path d="M7.5 4h10M7.5 10h10M7.5 16h10"></path>
+              <circle cx="3.5" cy="4" r=".75"></circle>
+              <circle cx="3.5" cy="10" r=".75"></circle>
+              <circle cx="3.5" cy="16" r=".75"></circle>
+            </svg>
+          </button>
+        </div>
+      </section>
+
+      <div class="offline-notice" id="offlineNotice" role="status" hidden>
+        <strong>Você está offline.</strong>
+        <span>Exibindo os últimos itens salvos neste dispositivo. Alterações precisam de conexão.</span>
+      </div>
+
+      <div class="error-notice" id="errorNotice" role="alert" hidden></div>
+      <section class="item-grid" id="itemGrid" aria-label="Itens da coleção" aria-live="polite"></section>
+
+      <section class="empty-state" id="emptyState" hidden>
+        <div class="empty-icon" aria-hidden="true">⌕</div>
+        <h2 id="emptyTitle">Sua coleção começa aqui</h2>
+        <p id="emptyMessage">Cadastre seu primeiro item para encontrá-lo rapidamente depois.</p>
+        <button class="button button-secondary" id="emptyAddButton" type="button">Adicionar primeiro item</button>
+      </section>
+
+      <nav class="pagination" id="pagination" aria-label="Paginação" hidden>
+        <button class="button button-quiet" id="previousPageButton" type="button">Anterior</button>
+        <span id="pageLabel"></span>
+        <button class="button button-quiet" id="nextPageButton" type="button">Próxima</button>
+      </nav>
     </div>
-
-    <div class="error-notice" id="errorNotice" role="alert" hidden></div>
-    <section class="item-grid" id="itemGrid" aria-label="Itens da coleção" aria-live="polite"></section>
-
-    <section class="empty-state" id="emptyState" hidden>
-      <div class="empty-icon" aria-hidden="true">⌕</div>
-      <h2 id="emptyTitle">Sua coleção começa aqui</h2>
-      <p id="emptyMessage">Cadastre seu primeiro item para encontrá-lo rapidamente depois.</p>
-      <button class="button button-secondary" id="emptyAddButton" type="button">Adicionar primeiro item</button>
-    </section>
-
-    <nav class="pagination" id="pagination" aria-label="Paginação" hidden>
-      <button class="button button-quiet" id="previousPageButton" type="button">Anterior</button>
-      <span id="pageLabel"></span>
-      <button class="button button-quiet" id="nextPageButton" type="button">Próxima</button>
-    </nav>
   </main>
 
   <dialog class="dialog" id="editorDialog" aria-labelledby="editorTitle">

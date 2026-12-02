@@ -18,7 +18,12 @@ const state = {
   photoUrl: null,
   toastTimer: null,
   cacheWarningShown: false,
-  offline: !navigator.onLine
+  offline: !navigator.onLine,
+  user: null,
+  csrfToken: null,
+  googleClientId: null,
+  googleNonce: null,
+  authMode: 'login'
 };
 
 const elements = {
@@ -29,6 +34,7 @@ const elements = {
   conditionFilter: document.querySelector('#conditionFilter'),
   connectionLabel: document.querySelector('#connectionLabel'),
   connectionStatus: document.querySelector('#connectionStatus'),
+  currentUserLabel: document.querySelector('#currentUserLabel'),
   deleteItemButton: document.querySelector('#deleteItemButton'),
   detailContent: document.querySelector('#detailContent'),
   detailDialog: document.querySelector('#detailDialog'),
@@ -40,6 +46,21 @@ const elements = {
   emptyState: document.querySelector('#emptyState'),
   emptyTitle: document.querySelector('#emptyTitle'),
   errorNotice: document.querySelector('#errorNotice'),
+  authPanel: document.querySelector('#authPanel'),
+  authForm: document.querySelector('#authForm'),
+  authTitle: document.querySelector('#authTitle'),
+  authDescription: document.querySelector('#authDescription'),
+  authDisplayName: document.querySelector('#authDisplayName'),
+  displayNameField: document.querySelector('#displayNameField'),
+  authEmail: document.querySelector('#authEmail'),
+  authPassword: document.querySelector('#authPassword'),
+  authError: document.querySelector('#authError'),
+  authSubmit: document.querySelector('#authSubmit'),
+  authToggle: document.querySelector('#authToggle'),
+  passwordHelp: document.querySelector('#passwordHelp'),
+  googleAuth: document.querySelector('#googleAuth'),
+  googleButton: document.querySelector('#googleButton'),
+  appContent: document.querySelector('#appContent'),
   form: document.querySelector('#itemForm'),
   formError: document.querySelector('#formError'),
   grid: document.querySelector('#itemGrid'),
@@ -49,6 +70,7 @@ const elements = {
   itemLocation: document.querySelector('#itemLocation'),
   listViewButton: document.querySelector('#listViewButton'),
   locationFilter: document.querySelector('#locationFilter'),
+  logoutButton: document.querySelector('#logoutButton'),
   nextPageButton: document.querySelector('#nextPageButton'),
   offlineNotice: document.querySelector('#offlineNotice'),
   pageLabel: document.querySelector('#pageLabel'),
@@ -99,6 +121,25 @@ async function cacheSet(key, value) {
   });
 }
 
+async function cacheDelete(key) {
+  const database = await cachePromise;
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction('snapshots', 'readwrite');
+    transaction.objectStore('snapshots').delete(key);
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error);
+    transaction.onabort = () => reject(transaction.error);
+  });
+}
+
+async function clearLegacyCache() {
+  try {
+    await Promise.all(['items', 'categories', 'locations'].map(cacheDelete));
+  } catch (error) {
+    console.error('Não foi possível remover o cache anterior à autenticação.', error);
+  }
+}
+
 async function storeOfflineSnapshot(key, value) {
   try {
     await cacheSet(key, value);
@@ -113,18 +154,144 @@ async function storeOfflineSnapshot(key, value) {
 
 async function api(path, options = {}) {
   const headers = new Headers(options.headers || {});
-  if (options.body) {
+  if (options.body !== undefined) {
     headers.set('Content-Type', 'application/json');
   }
+  if (!['GET', 'HEAD'].includes((options.method || 'GET').toUpperCase()) && state.csrfToken) {
+    headers.set('X-CSRF-Token', state.csrfToken);
+  }
 
-  const response = await fetch(path, { ...options, headers });
+  const response = await fetch(path, { ...options, headers, credentials: 'same-origin' });
   const body = response.status === 204 ? null : await response.json();
 
   if (!response.ok) {
-    throw new Error(body?.error?.message || `A solicitação falhou (${response.status}).`);
+    const error = new Error(body?.error?.message || `A solicitação falhou (${response.status}).`);
+    error.status = response.status;
+    error.code = body?.error?.code || 'request_failed';
+    if (error.code === 'csrf_token_invalid') {
+      window.location.replace('/');
+    }
+    if (response.status === 401
+      && (path === '/api/auth/me'
+        || path === '/api/auth/logout'
+        || path.startsWith('/api/items')
+        || path.startsWith('/api/categories')
+        || path.startsWith('/api/locations'))) {
+      await handleUnauthorized();
+    }
+    throw error;
   }
 
   return body;
+}
+
+function cachedUser() {
+  const serialized = localStorage.getItem('catalogo-auth-user');
+  if (!serialized) {
+    return null;
+  }
+
+  try {
+    const user = JSON.parse(serialized);
+    if (Number.isSafeInteger(user?.id) && user.id > 0
+      && typeof user.display_name === 'string'
+      && typeof user.email === 'string') {
+      return user;
+    }
+  } catch (error) {
+    console.warn('O usuário salvo para acesso offline está inválido.', error);
+  }
+
+  localStorage.removeItem('catalogo-auth-user');
+  return null;
+}
+
+function userCacheKey(name, userId = state.user?.id) {
+  if (!Number.isSafeInteger(userId) || userId < 1) {
+    throw new Error('Não há uma conta selecionada para o cache offline.');
+  }
+  return `user-${userId}-${name}`;
+}
+
+function clearCollectionView() {
+  state.list = null;
+  state.categories = [];
+  state.locations = [];
+  state.selectedItem = null;
+  state.page = 1;
+  elements.grid.replaceChildren();
+  elements.detailContent.replaceChildren();
+  elements.searchInput.value = '';
+  elements.categoryFilter.replaceChildren(new Option('Todas', ''));
+  elements.locationFilter.replaceChildren(new Option('Todos', ''));
+  elements.itemCategory.replaceChildren(new Option('Selecione', ''));
+  elements.itemLocation.replaceChildren(new Option('Sem local definido', ''));
+  elements.emptyState.hidden = true;
+  elements.pagination.hidden = true;
+  elements.offlineNotice.hidden = true;
+  elements.errorNotice.hidden = true;
+  if (elements.detailDialog.open) {
+    elements.detailDialog.close();
+  }
+  if (elements.editorDialog.open) {
+    elements.editorDialog.close();
+  }
+}
+
+async function clearUserCache(userId) {
+  await Promise.all(['items', 'categories', 'locations'].map((name) =>
+    cacheDelete(userCacheKey(name, userId))
+  )).catch((error) => {
+    console.error('Não foi possível remover os dados offline da conta.', error);
+  });
+}
+
+function showAuthPanel(message = '') {
+  clearCollectionView();
+  elements.appContent.hidden = true;
+  elements.authPanel.hidden = false;
+  elements.addItemButton.hidden = true;
+  elements.logoutButton.hidden = true;
+  elements.currentUserLabel.hidden = true;
+  elements.authError.textContent = message;
+  elements.authError.hidden = !message;
+}
+
+function showAppContent() {
+  elements.authPanel.hidden = true;
+  elements.appContent.hidden = false;
+  elements.addItemButton.hidden = false;
+  elements.logoutButton.hidden = false;
+  elements.currentUserLabel.textContent = state.user?.display_name || '';
+  elements.currentUserLabel.hidden = false;
+}
+
+async function setCurrentUser(user) {
+  const previousUser = cachedUser();
+  if (previousUser && previousUser.id !== Number(user.id)) {
+    await clearUserCache(previousUser.id);
+    clearCollectionView();
+  }
+  state.user = {
+    ...user,
+    id: Number(user.id)
+  };
+  localStorage.setItem('catalogo-auth-user', JSON.stringify(state.user));
+  showAppContent();
+}
+
+async function handleUnauthorized() {
+  const sessionWasAuthenticated = state.user !== null;
+  const previousUser = state.user || cachedUser();
+  if (previousUser) {
+    await clearUserCache(Number(previousUser.id));
+  }
+  state.user = null;
+  localStorage.removeItem('catalogo-auth-user');
+  showAuthPanel('Sua sessão terminou. Entre novamente para acessar sua coleção.');
+  if (sessionWasAuthenticated) {
+    window.location.replace('/');
+  }
 }
 
 function isNetworkError(error) {
@@ -151,16 +318,17 @@ function queryString(filters, page = state.page) {
 }
 
 async function loadReference(endpoint, cacheKey) {
+  const key = userCacheKey(cacheKey);
   try {
     const result = await api(endpoint);
-    await storeOfflineSnapshot(cacheKey, result.data);
+    await storeOfflineSnapshot(key, result.data);
     return result.data;
   } catch (error) {
     if (!isNetworkError(error)) {
       throw error;
     }
 
-    const cached = await cacheGet(cacheKey);
+    const cached = await cacheGet(key);
     if (cached) {
       state.offline = true;
       return cached;
@@ -201,13 +369,13 @@ async function loadItems() {
     const result = await api(`/api/items?${queryString(currentFilters())}`);
     state.list = result;
     state.offline = false;
-    await storeOfflineSnapshot('items', result);
+    await storeOfflineSnapshot(userCacheKey('items'), result);
   } catch (error) {
     if (!isNetworkError(error)) {
       throw error;
     }
 
-    const cached = await cacheGet('items');
+    const cached = await cacheGet(userCacheKey('items'));
     if (!cached) {
       throw new Error('Sem conexão e sem itens salvos neste dispositivo.');
     }
@@ -408,6 +576,8 @@ function updateConnectionStatus() {
   elements.saveItemButton.disabled = offline;
   elements.addCategoryButton.disabled = offline;
   elements.addLocationButton.disabled = offline;
+  elements.logoutButton.disabled = offline;
+  elements.authSubmit.disabled = offline;
   if (offline) {
     elements.offlineNotice.hidden = false;
   }
@@ -620,14 +790,14 @@ async function createReference(kind) {
       fillSelect(elements.categoryFilter, state.categories, 'Todas');
       fillSelect(elements.itemCategory, state.categories, 'Selecione');
       elements.itemCategory.value = String(option.id);
-      await storeOfflineSnapshot('categories', state.categories);
+      await storeOfflineSnapshot(userCacheKey('categories'), state.categories);
     } else {
       state.locations = [...state.locations, option]
         .sort((left, right) => left.name.localeCompare(right.name, 'pt-BR'));
       fillSelect(elements.locationFilter, state.locations, 'Todos');
       fillSelect(elements.itemLocation, state.locations, 'Sem local definido');
       elements.itemLocation.value = String(option.id);
-      await storeOfflineSnapshot('locations', state.locations);
+      await storeOfflineSnapshot(userCacheKey('locations'), state.locations);
     }
     showToast(`${isCategory ? 'Categoria' : 'Local'} adicionado.`);
   } catch (error) {
@@ -661,9 +831,175 @@ function closeEditor() {
   resetForm();
 }
 
+function setAuthMode(mode) {
+  state.authMode = mode;
+  const isRegister = mode === 'register';
+  elements.authTitle.textContent = isRegister ? 'Crie sua conta' : 'Entre na sua conta';
+  elements.authDescription.textContent = isRegister
+    ? 'Sua coleção será privada e acessível somente pela sua conta.'
+    : 'Acesse sua coleção privada de qualquer dispositivo.';
+  elements.displayNameField.hidden = !isRegister;
+  elements.authDisplayName.required = isRegister;
+  elements.authPassword.autocomplete = isRegister ? 'new-password' : 'current-password';
+  elements.passwordHelp.hidden = !isRegister;
+  elements.authSubmit.textContent = isRegister ? 'Criar conta' : 'Entrar';
+  elements.authToggle.textContent = isRegister ? 'Já tenho uma conta' : 'Criar uma conta';
+  elements.authError.hidden = true;
+}
+
+async function completeAuthentication(result) {
+  state.csrfToken = result.data.csrf_token;
+  await setCurrentUser(result.data.user);
+  state.offline = false;
+  updateConnectionStatus();
+  elements.errorNotice.hidden = true;
+  try {
+    await loadReferences();
+    await loadItems();
+  } catch (error) {
+    if (error.status === 401) {
+      return;
+    }
+    if (isNetworkError(error)) {
+      state.offline = true;
+      updateConnectionStatus();
+      try {
+        await loadReferences();
+        await loadItems();
+      } catch (offlineError) {
+        showError(offlineError.message);
+      }
+      return;
+    }
+    showError(error.message);
+  }
+}
+
+async function submitAuthentication(event) {
+  event.preventDefault();
+  elements.authError.hidden = true;
+  if (!elements.authForm.reportValidity()) {
+    return;
+  }
+
+  const isRegister = state.authMode === 'register';
+  const payload = {
+    email: elements.authEmail.value.trim(),
+    password: elements.authPassword.value
+  };
+  if (isRegister) {
+    payload.display_name = elements.authDisplayName.value.trim();
+  }
+
+  elements.authSubmit.disabled = true;
+  try {
+    const result = await api(`/api/auth/${isRegister ? 'register' : 'login'}`, {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+    await completeAuthentication(result);
+    elements.authForm.reset();
+    setAuthMode('login');
+  } catch (error) {
+    elements.authError.textContent = error.message;
+    elements.authError.hidden = false;
+  } finally {
+    elements.authSubmit.disabled = !navigator.onLine;
+  }
+}
+
+async function handleGoogleCredential(response) {
+  if (!response?.credential) {
+    elements.authError.textContent = 'O Google não retornou uma credencial válida.';
+    elements.authError.hidden = false;
+    return;
+  }
+
+  try {
+    const result = await api('/api/auth/google', {
+      method: 'POST',
+      body: JSON.stringify({
+        credential: response.credential,
+        google_nonce: state.googleNonce
+      })
+    });
+    await completeAuthentication(result);
+  } catch (error) {
+    elements.authError.textContent = error.message;
+    elements.authError.hidden = false;
+  }
+}
+
+function configureGoogleSignIn(clientId, nonce) {
+  if (!clientId) {
+    elements.googleAuth.hidden = true;
+    return;
+  }
+
+  state.googleNonce = nonce;
+  elements.googleAuth.hidden = false;
+  const script = document.createElement('script');
+  script.src = 'https://accounts.google.com/gsi/client';
+  script.async = true;
+  script.defer = true;
+  script.onload = () => {
+    if (!window.google?.accounts?.id) {
+      showToast('Não foi possível carregar o login do Google.');
+      return;
+    }
+
+    window.google.accounts.id.initialize({
+      client_id: clientId,
+      nonce,
+      callback: handleGoogleCredential
+    });
+    window.google.accounts.id.renderButton(elements.googleButton, {
+      theme: 'outline',
+      size: 'large',
+      text: 'continue_with',
+      shape: 'rectangular',
+      locale: 'pt-BR',
+      width: 320
+    });
+  };
+  script.onerror = () => showToast('Não foi possível carregar o login do Google.');
+  document.head.append(script);
+}
+
+async function logout() {
+  if (!state.user || !navigator.onLine) {
+    return;
+  }
+
+  elements.logoutButton.disabled = true;
+  try {
+    await api('/api/auth/logout', { method: 'POST' });
+    await clearUserCache(state.user.id);
+    state.user = null;
+    state.csrfToken = null;
+    state.list = null;
+    state.categories = [];
+    state.locations = [];
+    localStorage.removeItem('catalogo-auth-user');
+    elements.grid.replaceChildren();
+    elements.categoryFilter.replaceChildren(new Option('Todas', ''));
+    elements.locationFilter.replaceChildren(new Option('Todos', ''));
+    elements.itemCategory.replaceChildren(new Option('Selecione', ''));
+    elements.itemLocation.replaceChildren(new Option('Sem local definido', ''));
+    showAuthPanel();
+    setAuthMode('login');
+    window.location.replace('/');
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    elements.logoutButton.disabled = !navigator.onLine;
+  }
+}
+
 async function initialize() {
   setView(localStorage.getItem('collection-view') === 'list' ? 'list' : 'grid');
   updateConnectionStatus();
+  await clearLegacyCache();
 
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/service-worker.js').catch((error) => {
@@ -672,17 +1008,57 @@ async function initialize() {
   }
 
   try {
+    const csrf = await api('/api/auth/csrf');
+    state.csrfToken = csrf.data.csrf_token;
+    const authConfig = await api('/api/auth/config');
+    state.googleClientId = authConfig.data.google_client_id;
+    state.googleNonce = authConfig.data.google_nonce;
+    configureGoogleSignIn(state.googleClientId, state.googleNonce);
+    const session = await api('/api/auth/me');
+    await setCurrentUser(session.data.user);
+    state.offline = false;
+    updateConnectionStatus();
     await loadReferences();
     await loadItems();
   } catch (error) {
     if (isNetworkError(error)) {
+      const user = cachedUser();
+      if (user) {
+        state.user = user;
+        showAppContent();
+        state.offline = true;
+        updateConnectionStatus();
+        try {
+          await loadReferences();
+          await loadItems();
+        } catch (offlineError) {
+          showError(offlineError.message);
+        }
+        return;
+      }
       state.offline = true;
       updateConnectionStatus();
+      showAuthPanel('Conecte-se à internet para entrar ou criar sua conta.');
+      return;
     }
-    showError(error.message);
+    if (error.status === 401) {
+      showAuthPanel();
+      return;
+    }
+    if (state.user) {
+      showAppContent();
+      showError(error.message);
+      return;
+    }
+    showAuthPanel(error.message);
   }
 }
 
+elements.authForm.addEventListener('submit', submitAuthentication);
+elements.authToggle.addEventListener('click', () => {
+  setAuthMode(state.authMode === 'login' ? 'register' : 'login');
+});
+elements.logoutButton.addEventListener('click', logout);
 elements.addItemButton.addEventListener('click', () => openEditor());
 elements.emptyAddButton.addEventListener('click', () => openEditor());
 elements.addCategoryButton.addEventListener('click', () => createReference('categories'));
@@ -728,16 +1104,18 @@ elements.photoPreviewImage.addEventListener('error', () => {
 window.addEventListener('online', () => {
   state.offline = false;
   updateConnectionStatus();
-  loadReferences()
-    .then(loadItems)
-    .catch((error) => showError(error.message));
+  if (!state.user) {
+    initialize();
+    return;
+  }
+  loadReferences().then(loadItems).catch((error) => showError(error.message));
 });
 window.addEventListener('offline', async () => {
   state.offline = true;
   state.page = 1;
   updateConnectionStatus();
   try {
-    const cached = await cacheGet('items');
+    const cached = state.user ? await cacheGet(userCacheKey('items')) : null;
     if (cached) {
       state.list = filterCachedItems(cached, currentFilters());
       renderItems();
@@ -753,4 +1131,5 @@ window.addEventListener('keydown', (event) => {
   }
 });
 
+setAuthMode('login');
 initialize();

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controller;
 
+use App\Exception\ApiException;
 use App\Http\JsonResponse;
 use App\Service\ItemsService;
 use Psr\Http\Message\ResponseInterface;
@@ -21,20 +22,26 @@ final class ItemsController
     ): ResponseInterface {
         return JsonResponse::withData(
             $response,
-            $this->items->search($request->getQueryParams())
+            $this->items->search($this->userId($request), $request->getQueryParams())
         );
     }
 
-    public function show(ResponseInterface $response, int $id): ResponseInterface
-    {
-        return JsonResponse::withData($response, ['data' => $this->items->get($id)]);
+    public function show(
+        ServerRequestInterface $request,
+        ResponseInterface $response,
+        int $id
+    ): ResponseInterface {
+        return JsonResponse::withData(
+            $response,
+            ['data' => $this->items->get($this->userId($request), $id)]
+        );
     }
 
     public function create(
         ServerRequestInterface $request,
         ResponseInterface $response
     ): ResponseInterface {
-        $item = $this->items->create($this->body($request));
+        $item = $this->items->create($this->userId($request), $this->body($request));
 
         return JsonResponse::withData(
             $response->withHeader('Location', '/api/items/' . $item['id']),
@@ -51,13 +58,21 @@ final class ItemsController
     ): ResponseInterface {
         return JsonResponse::withData(
             $response,
-            ['data' => $this->items->update($id, $this->body($request), $partial)]
+            ['data' => $this->items->update(
+                $this->userId($request),
+                $id,
+                $this->body($request),
+                $partial
+            )]
         );
     }
 
-    public function delete(ResponseInterface $response, int $id): ResponseInterface
-    {
-        $this->items->delete($id);
+    public function delete(
+        ServerRequestInterface $request,
+        ResponseInterface $response,
+        int $id
+    ): ResponseInterface {
+        $this->items->delete($this->userId($request), $id);
 
         return $response->withStatus(204);
     }
@@ -66,7 +81,7 @@ final class ItemsController
     {
         $body = $request->getParsedBody();
         if (!is_array($body)) {
-            throw new \App\Exception\ApiException(
+            throw new ApiException(
                 400,
                 'O corpo deve ser um objeto JSON.',
                 'invalid_json_body'
@@ -74,5 +89,15 @@ final class ItemsController
         }
 
         return $body;
+    }
+
+    private function userId(ServerRequestInterface $request): int
+    {
+        $userId = $request->getAttribute('authenticated_user_id');
+        if (!is_int($userId) || $userId < 1) {
+            throw new ApiException(401, 'Autenticação necessária.', 'unauthenticated');
+        }
+
+        return $userId;
     }
 }
