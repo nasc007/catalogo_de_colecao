@@ -1,0 +1,26 @@
+{
+    "name": "catalogo/colecao",
+    "description": "API REST para catálogo e controle de coleção",
+    "type": "project",
+    "require": {
+        "php": "^8.2",
+        "ext-pdo_mysql": "*",
+        "slim/psr7": "^1.7",
+        "slim/slim": "^4.14",
+        "vlucas/phpdotenv": "^5.6"
+    },
+    "autoload": {
+        "psr-4": {
+            "App\\": "src/"
+        }
+    },
+    "scripts": {
+        "serve": [
+            "Composer\\Config::disableProcessTimeout",
+            "php -S 127.0.0.1:8080 -t public public/index.php"
+        ]
+    },
+    "config": {
+        "sort-packages": true
+    }
+}

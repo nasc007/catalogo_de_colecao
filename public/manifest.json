@@ -1,0 +1,25 @@
+{
+  "id": "/",
+  "name": "Minha coleção",
+  "short_name": "Coleção",
+  "description": "Catálogo pessoal para organizar e consultar sua coleção.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#F6F7F9",
+  "theme_color": "#2F5D62",
+  "icons": [
+    {
+      "src": "/assets/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#2F5D62">
+  <meta name="description" content="Catálogo simples e rápido para organizar sua coleção.">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" href="/assets/icons/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/css/app.css">
+  <title>Minha coleção</title>
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="/" aria-label="Minha coleção, início">
+      <img src="/assets/icons/icon.svg" alt="" width="40" height="40">
+      <span>Minha coleção</span>
+    </a>
+    <div class="header-actions">
+      <span class="connection-status" id="connectionStatus" role="status">
+        <span class="status-dot" aria-hidden="true"></span>
+        <span id="connectionLabel">Conectando</span>
+      </span>
+      <button class="button button-primary" id="addItemButton" type="button">
+        <span aria-hidden="true">+</span>
+        <span>Novo item</span>
+      </button>
+    </div>
+  </header>
+
+  <main class="page-content">
+    <section class="page-intro" aria-labelledby="pageTitle">
+      <div>
+        <p class="eyebrow">CATÁLOGO PESSOAL</p>
+        <h1 id="pageTitle">Sua coleção, organizada.</h1>
+        <p class="intro-copy">Encontre, consulte e atualize seus itens em poucos segundos.</p>
+      </div>
+    </section>
+
+    <section class="collection-panel" aria-label="Busca e filtros da coleção">
+      <div class="search-wrap">
+        <label class="sr-only" for="searchInput">Buscar na coleção</label>
+        <svg class="search-icon" aria-hidden="true" viewBox="0 0 24 24">
+          <circle cx="10.8" cy="10.8" r="6.8"></circle>
+          <path d="m16 16 4.5 4.5"></path>
+        </svg>
+        <input id="searchInput" type="search" placeholder="Buscar por nome, código, marca, notas ou local" autocomplete="off">
+        <kbd class="search-hint" aria-hidden="true">/</kbd>
+      </div>
+
+      <div class="filter-row">
+        <label class="filter-control">
+          <span>Categoria</span>
+          <select id="categoryFilter">
+            <option value="">Todas</option>
+          </select>
+        </label>
+        <label class="filter-control">
+          <span>Condição</span>
+          <select id="conditionFilter">
+            <option value="">Todas</option>
+            <option value="new">Novo</option>
+            <option value="excellent">Excelente</option>
+            <option value="good">Bom</option>
+            <option value="fair">Regular</option>
+            <option value="poor">Ruim</option>
+            <option value="damaged">Danificado</option>
+          </select>
+        </label>
+        <label class="filter-control">
+          <span>Local</span>
+          <select id="locationFilter">
+            <option value="">Todos</option>
+          </select>
+        </label>
+      </div>
+    </section>
+
+    <section class="collection-toolbar" aria-label="Resumo da coleção">
+      <div class="collection-summary" aria-live="polite">
+        <strong id="itemCount">— itens</strong>
+        <span class="summary-divider" aria-hidden="true"></span>
+        <span id="totalValue">Total: —</span>
+      </div>
+      <div class="view-switch" role="group" aria-label="Modo de visualização">
+        <button class="view-button is-selected" id="gridViewButton" type="button" aria-pressed="true" aria-label="Visualizar em grade" title="Grade">
+          <svg aria-hidden="true" viewBox="0 0 20 20">
+            <rect x="2.5" y="2.5" width="6" height="6" rx="1"></rect>
+            <rect x="11.5" y="2.5" width="6" height="6" rx="1"></rect>
+            <rect x="2.5" y="11.5" width="6" height="6" rx="1"></rect>
+            <rect x="11.5" y="11.5" width="6" height="6" rx="1"></rect>
+          </svg>
+        </button>
+        <button class="view-button" id="listViewButton" type="button" aria-pressed="false" aria-label="Visualizar em lista" title="Lista">
+          <svg aria-hidden="true" viewBox="0 0 20 20">
+            <path d="M7.5 4h10M7.5 10h10M7.5 16h10"></path>
+            <circle cx="3.5" cy="4" r=".75"></circle>
+            <circle cx="3.5" cy="10" r=".75"></circle>
+            <circle cx="3.5" cy="16" r=".75"></circle>
+          </svg>
+        </button>
+      </div>
+    </section>
+
+    <div class="offline-notice" id="offlineNotice" role="status" hidden>
+      <strong>Você está offline.</strong>
+      <span>Exibindo os últimos itens salvos neste dispositivo. Alterações precisam de conexão.</span>
+    </div>
+
+    <div class="error-notice" id="errorNotice" role="alert" hidden></div>
+    <section class="item-grid" id="itemGrid" aria-label="Itens da coleção" aria-live="polite"></section>
+
+    <section class="empty-state" id="emptyState" hidden>
+      <div class="empty-icon" aria-hidden="true">⌕</div>
+      <h2 id="emptyTitle">Sua coleção começa aqui</h2>
+      <p id="emptyMessage">Cadastre seu primeiro item para encontrá-lo rapidamente depois.</p>
+      <button class="button button-secondary" id="emptyAddButton" type="button">Adicionar primeiro item</button>
+    </section>
+
+    <nav class="pagination" id="pagination" aria-label="Paginação" hidden>
+      <button class="button button-quiet" id="previousPageButton" type="button">Anterior</button>
+      <span id="pageLabel"></span>
+      <button class="button button-quiet" id="nextPageButton" type="button">Próxima</button>
+    </nav>
+  </main>
+
+  <dialog class="dialog" id="editorDialog" aria-labelledby="editorTitle">
+    <form class="dialog-form" id="itemForm">
+      <div class="dialog-header">
+        <div>
+          <p class="eyebrow">DETALHES DO ITEM</p>
+          <h2 id="editorTitle">Novo item</h2>
+        </div>
+        <button class="icon-button" type="button" data-close-editor aria-label="Fechar formulário">×</button>
+      </div>
+
+      <div class="form-grid">
+        <label class="form-field form-field-wide">
+          <span>Nome do item <b aria-hidden="true">*</b></span>
+          <input name="title" type="text" maxlength="200" required autocomplete="off" placeholder="Ex.: Câmera analógica">
+        </label>
+        <div class="form-field">
+          <label for="itemCategory">Categoria <b aria-hidden="true">*</b></label>
+          <div class="field-control-action">
+            <select name="category_id" id="itemCategory" required>
+              <option value="">Selecione</option>
+            </select>
+            <button class="add-reference-button" id="addCategoryButton" type="button" aria-label="Adicionar categoria">+</button>
+          </div>
+        </div>
+        <div class="form-field">
+          <label for="itemLocation">Local de guarda</label>
+          <div class="field-control-action">
+            <select name="location_id" id="itemLocation">
+              <option value="">Sem local definido</option>
+            </select>
+            <button class="add-reference-button" id="addLocationButton" type="button" aria-label="Adicionar local">+</button>
+          </div>
+        </div>
+        <label class="form-field">
+          <span>Condição</span>
+          <select name="condition_status">
+            <option value="new">Novo</option>
+            <option value="excellent">Excelente</option>
+            <option value="good" selected>Bom</option>
+            <option value="fair">Regular</option>
+            <option value="poor">Ruim</option>
+            <option value="damaged">Danificado</option>
+          </select>
+        </label>
+        <label class="form-field">
+          <span>Valor pago</span>
+          <div class="input-with-prefix">
+            <span aria-hidden="true">R$</span>
+            <input name="purchase_price" type="number" min="0" max="9999999999.99" step="0.01" inputmode="decimal" placeholder="0,00">
+          </div>
+        </label>
+        <label class="form-field">
+          <span>Data de aquisição</span>
+          <input name="purchase_date" type="date">
+        </label>
+
+        <details class="optional-fields form-field-wide">
+          <summary>Mais informações</summary>
+          <div class="optional-grid">
+            <label class="form-field">
+              <span>Código / SKU</span>
+              <input name="sku" type="text" maxlength="80" autocomplete="off">
+            </label>
+            <label class="form-field">
+              <span>Marca ou série</span>
+              <input name="subtitle_or_brand" type="text" maxlength="160" autocomplete="off">
+            </label>
+            <label class="form-field form-field-wide">
+              <span>Observações</span>
+              <textarea name="notes" rows="3" maxlength="5000" placeholder="Detalhes úteis sobre este item"></textarea>
+            </label>
+          </div>
+        </details>
+
+        <label class="form-field form-field-wide">
+          <span>Foto (câmera ou galeria)</span>
+          <input id="photoInput" type="file" accept="image/*" capture="environment">
+          <span class="field-help">A prévia é local. O envio e armazenamento da foto serão habilitados junto ao endpoint de imagens.</span>
+        </label>
+        <div class="photo-preview form-field-wide" id="photoPreview" hidden>
+          <img id="photoPreviewImage" alt="Prévia da foto selecionada">
+          <button class="button button-quiet" id="removePhotoButton" type="button">Remover foto</button>
+        </div>
+      </div>
+
+      <p class="form-error" id="formError" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button class="button button-quiet" type="button" data-close-editor>Cancelar</button>
+        <button class="button button-primary" id="saveItemButton" type="submit">Salvar item</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="dialog detail-dialog" id="detailDialog" aria-labelledby="detailTitle">
+    <div class="dialog-form">
+      <div class="dialog-header">
+        <div>
+          <p class="eyebrow">ITEM DA COLEÇÃO</p>
+          <h2 id="detailTitle"></h2>
+        </div>
+        <button class="icon-button" type="button" data-close-detail aria-label="Fechar detalhes">×</button>
+      </div>
+      <div id="detailContent"></div>
+      <div class="dialog-actions">
+        <button class="button button-danger-quiet" id="deleteItemButton" type="button">Excluir</button>
+        <span class="action-spacer"></span>
+        <button class="button button-quiet" type="button" data-close-detail>Fechar</button>
+        <button class="button button-primary" id="editItemButton" type="button">Editar</button>
+      </div>
+    </div>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="/assets/js/app.js" defer></script>
+</body>
+</html>
