@@ -18,6 +18,7 @@ use App\Repository\ReferenceRepository;
 use App\Security\SessionManager;
 use App\Service\AuthRateLimiter;
 use App\Service\AuthService;
+use App\Service\ImageStorage;
 use App\Service\ItemsService;
 use App\Service\ReferenceService;
 use Psr\Http\Message\ResponseInterface;
@@ -60,9 +61,10 @@ final class AppFactory
                 $sessions
             );
         };
-        $itemsController = static function () use ($getConnection): ItemsController {
+        $imageStorage = new ImageStorage(dirname(__DIR__) . '/storage/uploads');
+        $itemsController = static function () use ($getConnection, $imageStorage): ItemsController {
             return new ItemsController(
-                new ItemsService(new ItemsRepository($getConnection()))
+                new ItemsService(new ItemsRepository($getConnection()), $imageStorage)
             );
         };
         $referenceController = static function () use ($getConnection): ReferenceController {
@@ -178,6 +180,37 @@ final class AppFactory
             array $args
         ) use ($itemsController): ResponseInterface {
             return $itemsController()->delete($request, $response, self::routeId($args['id']));
+        });
+        $app->get('/api/items/{id}/images/{imageId}', static function (
+            ServerRequestInterface $request,
+            ResponseInterface $response,
+            array $args
+        ) use ($itemsController): ResponseInterface {
+            return $itemsController()->image(
+                $request,
+                $response,
+                self::routeId($args['id']),
+                self::routeId($args['imageId'])
+            );
+        });
+        $app->post('/api/items/{id}/images', static function (
+            ServerRequestInterface $request,
+            ResponseInterface $response,
+            array $args
+        ) use ($itemsController): ResponseInterface {
+            return $itemsController()->uploadImages($request, $response, self::routeId($args['id']));
+        });
+        $app->delete('/api/items/{id}/images/{imageId}', static function (
+            ServerRequestInterface $request,
+            ResponseInterface $response,
+            array $args
+        ) use ($itemsController): ResponseInterface {
+            return $itemsController()->deleteImage(
+                $request,
+                $response,
+                self::routeId($args['id']),
+                self::routeId($args['imageId'])
+            );
         });
 
         $app->get('/api/categories', static function (

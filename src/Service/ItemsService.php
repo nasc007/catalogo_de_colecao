@@ -8,13 +8,18 @@ use App\Exception\ApiException;
 use App\Repository\ItemsRepository;
 use DateTimeImmutable;
 use PDOException;
+use Psr\Http\Message\UploadedFileInterface;
+use Throwable;
 
 final class ItemsService
 {
     private const CONDITIONS = ['new', 'excellent', 'good', 'fair', 'poor', 'damaged'];
+    private const MAX_IMAGES_PER_ITEM = 5;
 
-    public function __construct(private readonly ItemsRepository $items)
-    {
+    public function __construct(
+        private readonly ItemsRepository $items,
+        private readonly ImageStorage $images
+    ) {
     }
 
     public function search(int $userId, array $query): array
@@ -52,13 +57,18 @@ final class ItemsService
             throw new ApiException(422, 'per_page não pode ser maior que 100.', 'validation_error');
         }
 
-        return $this->items->search($userId, $filters, $page, $perPage);
+        $result = $this->items->search($userId, $filters, $page, $perPage);
+        $result['items'] = array_map(
+            fn (array $item): array => $this->present($item),
+            $result['items']
+        );
+
+        return $result;
     }
 
     public function get(int $userId, int $id): array
     {
-        return $this->items->findById($userId, $id)
-            ?? throw new ApiException(404, 'Item não encontrado.', 'item_not_found');
+        return $this->present($this->find($userId, $id));
     }
 
     public function create(int $userId, array $input): array
@@ -105,8 +115,130 @@ final class ItemsService
 
     public function delete(int $userId, int $id): void
     {
-        $this->get($userId, $id);
+        $item = $this->find($userId, $id);
         $this->items->delete($userId, $id);
+        foreach ($item['images'] as $image) {
+            $this->removeStoredImage($image['image_path'], $userId, $id);
+        }
+    }
+
+    /**
+     * @param list<UploadedFileInterface> $uploads
+     */
+    public function uploadImages(int $userId, int $id, array $uploads): array
+    {
+        if ($uploads === []) {
+            throw new ApiException(422, 'Selecione pelo menos uma foto.', 'invalid_image');
+        }
+        $item = $this->find($userId, $id);
+        if (count($item['images']) + count($uploads) > self::MAX_IMAGES_PER_ITEM) {
+            throw new ApiException(
+                422,
+                'Cada item pode ter no máximo 5 fotos.',
+                'image_limit_reached'
+            );
+        }
+
+        $newPaths = [];
+        try {
+            foreach ($uploads as $upload) {
+                $newPaths[] = $this->images->store($upload, $userId, $id);
+            }
+            $added = $this->items->addImages($userId, $id, $newPaths);
+        } catch (Throwable $exception) {
+            foreach ($newPaths as $path) {
+                $this->removeStoredImage($path, $userId, $id);
+            }
+            throw $exception;
+        }
+
+        if ($added !== true) {
+            foreach ($newPaths as $path) {
+                $this->removeStoredImage($path, $userId, $id);
+            }
+            if ($added === null) {
+                throw new ApiException(404, 'Item não encontrado.', 'item_not_found');
+            }
+            throw new ApiException(
+                422,
+                'Cada item pode ter no máximo 5 fotos.',
+                'image_limit_reached'
+            );
+        }
+
+        return $this->get($userId, $id);
+    }
+
+    public function deleteImage(int $userId, int $itemId, int $imageId): array
+    {
+        $image = $this->items->deleteImage($userId, $itemId, $imageId);
+        if ($image === null) {
+            throw new ApiException(404, 'Imagem não encontrada.', 'image_not_found');
+        }
+        $this->removeStoredImage($image['image_path'], $userId, $itemId);
+
+        return $this->get($userId, $itemId);
+    }
+
+    /**
+     * @return array{path: string, mime_type: string}
+     */
+    public function image(
+        int $userId,
+        int $itemId,
+        int $imageId,
+        string $variant
+    ): array
+    {
+        $image = $this->items->findImage($userId, $itemId, $imageId);
+        if ($image === null) {
+            throw new ApiException(404, 'Imagem não encontrada.', 'image_not_found');
+        }
+
+        $path = $this->images->resolve($image['image_path'], $userId, $itemId, $variant);
+        if ($path === null) {
+            throw new ApiException(404, 'Imagem não encontrada.', 'image_not_found');
+        }
+
+        return ['path' => $path, 'mime_type' => 'image/webp'];
+    }
+
+    private function find(int $userId, int $id): array
+    {
+        return $this->items->findById($userId, $id)
+            ?? throw new ApiException(404, 'Item não encontrado.', 'item_not_found');
+    }
+
+    private function present(array $item): array
+    {
+        $item['images'] = array_map(
+            static function (array $image) use ($item): array {
+                $imageId = (int) $image['id'];
+                $itemId = (int) $item['id'];
+                $version = rawurlencode((string) $image['created_at']);
+                $url = sprintf('/api/items/%d/images/%d?v=%s', $itemId, $imageId, $version);
+
+                return [
+                    'id' => $imageId,
+                    'position' => (int) $image['position'],
+                    'image_path' => $url . '&variant=thumbnail',
+                    'image_full_path' => $url . '&variant=full',
+                    'created_at' => $image['created_at'],
+                ];
+            },
+            $item['images'] ?? []
+        );
+
+        return $item;
+    }
+
+    private function removeStoredImage(string $path, int $userId, int $itemId): void
+    {
+        try {
+            $this->images->remove($path, $userId, $itemId);
+        } catch (Throwable $exception) {
+            error_log('Image cleanup failed: ' . $exception->getMessage());
+        }
     }
 
     private function normalize(array $input): array

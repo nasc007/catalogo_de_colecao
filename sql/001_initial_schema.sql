@@ -79,12 +79,12 @@ CREATE TABLE items (
     ) NOT NULL DEFAULT 'good',
     purchase_price DECIMAL(12, 2) NULL,
     purchase_date DATE NULL,
-    image_path VARCHAR(500) NULL,
     notes TEXT NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
         ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
+    UNIQUE KEY uq_items_owner_id (user_id, id),
     UNIQUE KEY uq_items_owner_sku (user_id, sku),
     KEY idx_items_category_owner (category_id, user_id),
     KEY idx_items_location_owner (location_id, user_id),
@@ -106,6 +106,25 @@ CREATE TABLE items (
         ON DELETE RESTRICT,
     CONSTRAINT chk_items_purchase_price
         CHECK (purchase_price IS NULL OR purchase_price >= 0)
+) ENGINE=InnoDB
+  DEFAULT CHARACTER SET=utf8mb4
+  COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE item_images (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    user_id BIGINT UNSIGNED NOT NULL,
+    item_id BIGINT UNSIGNED NOT NULL,
+    position TINYINT UNSIGNED NOT NULL,
+    image_path VARCHAR(500) NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_item_images_position (user_id, item_id, position),
+    KEY idx_item_images_owner_item (user_id, item_id),
+    CONSTRAINT chk_item_images_position CHECK (position BETWEEN 1 AND 5),
+    CONSTRAINT fk_item_images_item_owner
+        FOREIGN KEY (user_id, item_id) REFERENCES items (user_id, id)
+        ON UPDATE CASCADE
+        ON DELETE CASCADE
 ) ENGINE=InnoDB
   DEFAULT CHARACTER SET=utf8mb4
   COLLATE=utf8mb4_0900_ai_ci;

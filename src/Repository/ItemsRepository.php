@@ -6,11 +6,62 @@ namespace App\Repository;
 
 use PDO;
 use PDOStatement;
+use Throwable;
 
 final class ItemsRepository
 {
     public function __construct(private readonly PDO $pdo)
     {
+    }
+
+    private function loadImages(int $userId, array &$items): void
+    {
+        if ($items === []) {
+            return;
+        }
+
+        $parameters = ['user_id' => $userId];
+        $placeholders = [];
+        foreach ($items as $index => $item) {
+            $name = 'item_' . $index;
+            $placeholders[] = ':' . $name;
+            $parameters[$name] = (int) $item['id'];
+            $items[$index]['images'] = [];
+        }
+
+        $statement = $this->pdo->prepare(
+            'SELECT id, item_id, position, image_path, created_at
+             FROM item_images
+             WHERE user_id = :user_id AND item_id IN (' . implode(', ', $placeholders) . ')
+             ORDER BY item_id, position'
+        );
+        $statement->execute($parameters);
+        $imagesByItem = [];
+        foreach ($statement->fetchAll() as $image) {
+            $imagesByItem[(int) $image['item_id']][] = $image;
+        }
+        foreach ($items as &$item) {
+            $item['images'] = $imagesByItem[(int) $item['id']] ?? [];
+        }
+        unset($item);
+    }
+
+    private function findImageForUpdate(int $userId, int $itemId, int $imageId): ?array
+    {
+        $statement = $this->pdo->prepare(
+            'SELECT id, position, image_path, created_at
+             FROM item_images
+             WHERE user_id = :user_id AND item_id = :item_id AND id = :image_id
+             FOR UPDATE'
+        );
+        $statement->execute([
+            'user_id' => $userId,
+            'item_id' => $itemId,
+            'image_id' => $imageId,
+        ]);
+        $image = $statement->fetch();
+
+        return $image === false ? null : $image;
     }
 
     /**
@@ -39,7 +90,7 @@ final class ItemsRepository
         $itemsStatement = $this->pdo->prepare(
             'SELECT i.id, i.title, i.sku, i.subtitle_or_brand, i.category_id,
                     i.location_id, i.condition_status, i.purchase_price,
-                    i.purchase_date, i.image_path, i.notes, i.created_at,
+                    i.purchase_date, i.notes, i.created_at,
                     i.updated_at, c.name AS category_name, l.name AS location_name'
             . $joins . $where
             . ' ORDER BY i.created_at DESC, i.id DESC LIMIT :limit OFFSET :offset'
@@ -50,9 +101,11 @@ final class ItemsRepository
         $itemsStatement->execute();
 
         $total = (int) $summary['total'];
+        $items = $itemsStatement->fetchAll();
+        $this->loadImages($userId, $items);
 
         return [
-            'items' => $itemsStatement->fetchAll(),
+            'items' => $items,
             'pagination' => [
                 'page' => $page,
                 'per_page' => $perPage,
@@ -71,7 +124,7 @@ final class ItemsRepository
         $statement = $this->pdo->prepare(
             'SELECT i.id, i.title, i.sku, i.subtitle_or_brand, i.category_id,
                     i.location_id, i.condition_status, i.purchase_price,
-                    i.purchase_date, i.image_path, i.notes, i.created_at,
+                    i.purchase_date, i.notes, i.created_at,
                     i.updated_at, c.name AS category_name, l.name AS location_name
              FROM items i
              INNER JOIN categories c ON c.id = i.category_id AND c.user_id = i.user_id
@@ -81,7 +134,13 @@ final class ItemsRepository
         $statement->execute(['user_id' => $userId, 'id' => $id]);
         $item = $statement->fetch();
 
-        return $item === false ? null : $item;
+        if ($item === false) {
+            return null;
+        }
+        $items = [$item];
+        $this->loadImages($userId, $items);
+
+        return $items[0];
     }
 
     public function categoryExists(int $userId, int $id): bool
@@ -126,6 +185,111 @@ final class ItemsRepository
              WHERE id = :id AND user_id = :user_id'
         );
         $statement->execute([...$item, 'id' => $id, 'user_id' => $userId]);
+    }
+
+    /**
+     * @param list<string> $imagePaths
+     */
+    public function addImages(int $userId, int $itemId, array $imagePaths): ?bool
+    {
+        if ($imagePaths === []) {
+            return true;
+        }
+
+        $this->pdo->beginTransaction();
+        try {
+            $itemStatement = $this->pdo->prepare(
+                'SELECT id FROM items WHERE user_id = :user_id AND id = :item_id FOR UPDATE'
+            );
+            $itemStatement->execute(['user_id' => $userId, 'item_id' => $itemId]);
+            if ($itemStatement->fetchColumn() === false) {
+                $this->pdo->rollBack();
+                return null;
+            }
+
+            $positionsStatement = $this->pdo->prepare(
+                'SELECT position FROM item_images
+                 WHERE user_id = :user_id AND item_id = :item_id FOR UPDATE'
+            );
+            $positionsStatement->execute(['user_id' => $userId, 'item_id' => $itemId]);
+            $positions = array_map('intval', $positionsStatement->fetchAll(PDO::FETCH_COLUMN));
+            if (count($positions) + count($imagePaths) > 5) {
+                $this->pdo->rollBack();
+                return false;
+            }
+
+            $insert = $this->pdo->prepare(
+                'INSERT INTO item_images (user_id, item_id, position, image_path)
+                 VALUES (:user_id, :item_id, :position, :image_path)'
+            );
+            foreach ($imagePaths as $path) {
+                $position = 1;
+                while (in_array($position, $positions, true)) {
+                    $position++;
+                }
+                $insert->execute([
+                    'user_id' => $userId,
+                    'item_id' => $itemId,
+                    'position' => $position,
+                    'image_path' => $path,
+                ]);
+                $positions[] = $position;
+            }
+            $this->pdo->commit();
+        } catch (Throwable $exception) {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+            throw $exception;
+        }
+
+        return true;
+    }
+
+    public function findImage(int $userId, int $itemId, int $imageId): ?array
+    {
+        $statement = $this->pdo->prepare(
+            'SELECT id, position, image_path, created_at
+             FROM item_images
+             WHERE user_id = :user_id AND item_id = :item_id AND id = :image_id'
+        );
+        $statement->execute([
+            'user_id' => $userId,
+            'item_id' => $itemId,
+            'image_id' => $imageId,
+        ]);
+        $image = $statement->fetch();
+
+        return $image === false ? null : $image;
+    }
+
+    public function deleteImage(int $userId, int $itemId, int $imageId): ?array
+    {
+        $this->pdo->beginTransaction();
+        try {
+            $image = $this->findImageForUpdate($userId, $itemId, $imageId);
+            if ($image === null) {
+                $this->pdo->rollBack();
+                return null;
+            }
+            $delete = $this->pdo->prepare(
+                'DELETE FROM item_images
+                 WHERE user_id = :user_id AND item_id = :item_id AND id = :image_id'
+            );
+            $delete->execute([
+                'user_id' => $userId,
+                'item_id' => $itemId,
+                'image_id' => $imageId,
+            ]);
+            $this->pdo->commit();
+        } catch (Throwable $exception) {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+            throw $exception;
+        }
+
+        return $image;
     }
 
     public function delete(int $userId, int $id): void

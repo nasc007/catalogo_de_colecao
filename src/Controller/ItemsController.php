@@ -9,6 +9,8 @@ use App\Http\JsonResponse;
 use App\Service\ItemsService;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
+use Psr\Http\Message\UploadedFileInterface;
+use RuntimeException;
 
 final class ItemsController
 {
@@ -75,6 +77,69 @@ final class ItemsController
         $this->items->delete($this->userId($request), $id);
 
         return $response->withStatus(204);
+    }
+
+    public function image(
+        ServerRequestInterface $request,
+        ResponseInterface $response,
+        int $itemId,
+        int $imageId
+    ): ResponseInterface {
+        $variant = $request->getQueryParams()['variant'] ?? 'full';
+        if (!is_string($variant)) {
+            throw new ApiException(422, 'Variante de imagem inválida.', 'validation_error');
+        }
+        $image = $this->items->image($this->userId($request), $itemId, $imageId, $variant);
+        $contents = file_get_contents($image['path']);
+        if ($contents === false) {
+            throw new RuntimeException('Não foi possível ler a imagem armazenada.');
+        }
+
+        $response->getBody()->write($contents);
+
+        return $response
+            ->withHeader('Content-Type', $image['mime_type'])
+            ->withHeader('Content-Length', (string) strlen($contents))
+            ->withHeader('Cache-Control', 'private, no-store')
+            ->withHeader('X-Content-Type-Options', 'nosniff');
+    }
+
+    public function uploadImages(
+        ServerRequestInterface $request,
+        ResponseInterface $response,
+        int $id
+    ): ResponseInterface {
+        $uploads = $request->getUploadedFiles()['images'] ?? [];
+        if ($uploads instanceof UploadedFileInterface) {
+            $uploads = [$uploads];
+        }
+        if (!is_array($uploads) || $uploads === []) {
+            throw new ApiException(422, 'Selecione pelo menos uma foto.', 'invalid_image');
+        }
+        foreach ($uploads as $upload) {
+            if (!$upload instanceof UploadedFileInterface) {
+                throw new ApiException(422, 'Selecione fotos válidas.', 'invalid_image');
+            }
+        }
+
+        return JsonResponse::withData($response, [
+            'data' => $this->items->uploadImages($this->userId($request), $id, $uploads),
+        ]);
+    }
+
+    public function deleteImage(
+        ServerRequestInterface $request,
+        ResponseInterface $response,
+        int $itemId,
+        int $imageId
+    ): ResponseInterface {
+        return JsonResponse::withData($response, [
+            'data' => $this->items->deleteImage(
+                $this->userId($request),
+                $itemId,
+                $imageId
+            ),
+        ]);
     }
 
     private function body(ServerRequestInterface $request): array

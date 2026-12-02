@@ -6,6 +6,7 @@ const conditionLabels = {
   poor: 'Ruim',
   damaged: 'Danificado'
 };
+const MAX_PHOTOS_PER_ITEM = 5;
 
 const state = {
   categories: [],
@@ -15,7 +16,12 @@ const state = {
   perPage: 24,
   selectedItem: null,
   searchTimer: null,
-  photoUrl: null,
+  newPhotos: [],
+  removedImageIds: new Set(),
+  galleryImages: [],
+  galleryIndex: 0,
+  galleryTitle: '',
+  detailGalleryIndex: 0,
   toastTimer: null,
   cacheWarningShown: false,
   offline: !navigator.onLine,
@@ -77,7 +83,16 @@ const elements = {
   pagination: document.querySelector('#pagination'),
   photoInput: document.querySelector('#photoInput'),
   photoPreview: document.querySelector('#photoPreview'),
-  photoPreviewImage: document.querySelector('#photoPreviewImage'),
+  photoCount: document.querySelector('#photoCount'),
+  photoGalleryDialog: document.querySelector('#photoGalleryDialog'),
+  galleryTitle: document.querySelector('#galleryTitle'),
+  galleryCount: document.querySelector('#galleryCount'),
+  galleryImage: document.querySelector('#galleryImage'),
+  galleryStage: document.querySelector('#galleryStage'),
+  galleryThumbnails: document.querySelector('#galleryThumbnails'),
+  galleryPreviousButton: document.querySelector('#galleryPreviousButton'),
+  galleryNextButton: document.querySelector('#galleryNextButton'),
+  galleryCloseButton: document.querySelector('#galleryCloseButton'),
   previousPageButton: document.querySelector('#previousPageButton'),
   saveItemButton: document.querySelector('#saveItemButton'),
   searchInput: document.querySelector('#searchInput'),
@@ -154,7 +169,7 @@ async function storeOfflineSnapshot(key, value) {
 
 async function api(path, options = {}) {
   const headers = new Headers(options.headers || {});
-  if (options.body !== undefined) {
+  if (options.body !== undefined && !(options.body instanceof FormData)) {
     headers.set('Content-Type', 'application/json');
   }
   if (!['GET', 'HEAD'].includes((options.method || 'GET').toUpperCase()) && state.csrfToken) {
@@ -475,7 +490,8 @@ function createItemCard(item) {
 
   const imageContainer = document.createElement('span');
   imageContainer.className = 'item-image';
-  const imagePath = safeImagePath(item.image_path);
+  const images = Array.isArray(item.images) ? item.images : [];
+  const imagePath = safeImagePath(images[0]?.image_path);
   if (imagePath) {
     const image = document.createElement('img');
     image.src = imagePath;
@@ -487,6 +503,12 @@ function createItemCard(item) {
     imageContainer.append(image);
   } else {
     imageContainer.append(createPlaceholder());
+  }
+  if (images.length > 1) {
+    const imageCount = document.createElement('span');
+    imageCount.className = 'item-image-count';
+    imageCount.textContent = `${images.length} fotos`;
+    imageContainer.append(imageCount);
   }
 
   const content = document.createElement('span');
@@ -578,6 +600,7 @@ function updateConnectionStatus() {
   elements.addLocationButton.disabled = offline;
   elements.logoutButton.disabled = offline;
   elements.authSubmit.disabled = offline;
+  elements.photoInput.disabled = offline || activePhotoCount() >= MAX_PHOTOS_PER_ITEM;
   if (offline) {
     elements.offlineNotice.hidden = false;
   }
@@ -621,12 +644,11 @@ function resetForm() {
   elements.form.reset();
   elements.form.elements.condition_status.value = 'good';
   elements.formError.hidden = true;
-  elements.photoInput.value = '';
   elements.photoPreview.hidden = true;
-  if (state.photoUrl) {
-    URL.revokeObjectURL(state.photoUrl);
-    state.photoUrl = null;
-  }
+  clearNewPhotos();
+  state.removedImageIds.clear();
+  elements.photoPreview.replaceChildren();
+  elements.photoCount.textContent = '';
 }
 
 function openEditor(item = null) {
@@ -637,6 +659,7 @@ function openEditor(item = null) {
 
   resetForm();
   state.selectedItem = item;
+  renderPhotoEditor();
   document.querySelector('#editorTitle').textContent = item ? 'Editar item' : 'Novo item';
   elements.saveItemButton.textContent = item ? 'Salvar alterações' : 'Salvar item';
   elements.form.elements.title.value = item?.title || '';
@@ -663,18 +686,149 @@ function addDetailField(container, label, value, wide = false) {
   container.append(wrapper);
 }
 
+function renderDetailGallery(item) {
+  const images = Array.isArray(item.images) ? item.images : [];
+  if (images.length === 0) {
+    return null;
+  }
+
+  const gallery = document.createElement('section');
+  gallery.className = 'detail-gallery';
+  gallery.setAttribute('aria-label', 'Fotos do item');
+  const stage = document.createElement('div');
+  stage.className = 'detail-gallery-stage';
+  const previous = document.createElement('button');
+  previous.className = 'detail-gallery-control';
+  previous.type = 'button';
+  previous.setAttribute('aria-label', 'Foto anterior');
+  previous.textContent = '‹';
+  const main = document.createElement('button');
+  main.className = 'detail-gallery-main';
+  main.type = 'button';
+  main.setAttribute('aria-label', `Abrir galeria de ${images.length} fotos`);
+  const image = document.createElement('img');
+  image.alt = `Foto de ${item.title}`;
+  const count = document.createElement('span');
+  count.className = 'detail-gallery-count';
+  main.append(image, count);
+  const next = document.createElement('button');
+  next.className = 'detail-gallery-control';
+  next.type = 'button';
+  next.setAttribute('aria-label', 'Próxima foto');
+  next.textContent = '›';
+  stage.append(previous, main, next);
+
+  const thumbnails = document.createElement('div');
+  thumbnails.className = 'detail-gallery-strip';
+  thumbnails.setAttribute('role', 'group');
+  thumbnails.setAttribute('aria-label', 'Selecionar foto');
+  const thumbnailButtons = images.map((photo, index) => {
+    const button = document.createElement('button');
+    button.className = 'detail-gallery-thumb';
+    button.type = 'button';
+    button.setAttribute('aria-label', `Mostrar foto ${index + 1} de ${images.length}`);
+    button.setAttribute('aria-pressed', 'false');
+    const thumbnail = document.createElement('img');
+    thumbnail.src = safeImagePath(photo.image_path);
+    thumbnail.alt = '';
+    button.append(thumbnail);
+    button.addEventListener('click', () => {
+      state.detailGalleryIndex = index;
+      render();
+    });
+    thumbnails.append(button);
+    return button;
+  });
+
+  function render() {
+    const photo = images[state.detailGalleryIndex];
+    image.src = safeImagePath(photo.image_full_path || photo.image_path);
+    count.textContent = `${state.detailGalleryIndex + 1} de ${images.length} · ampliar`;
+    previous.disabled = images.length < 2;
+    next.disabled = images.length < 2;
+    thumbnailButtons.forEach((button, index) => {
+      button.setAttribute('aria-pressed', String(index === state.detailGalleryIndex));
+    });
+  }
+
+  previous.addEventListener('click', () => {
+    state.detailGalleryIndex = (state.detailGalleryIndex - 1 + images.length) % images.length;
+    render();
+  });
+  next.addEventListener('click', () => {
+    state.detailGalleryIndex = (state.detailGalleryIndex + 1) % images.length;
+    render();
+  });
+  main.addEventListener('click', () => {
+    openPhotoGallery(images, state.detailGalleryIndex, item.title);
+  });
+  render();
+  gallery.append(stage, thumbnails);
+
+  return gallery;
+}
+
+function openPhotoGallery(images, index, title) {
+  if (!Array.isArray(images) || images.length === 0) {
+    return;
+  }
+  state.galleryImages = images;
+  state.galleryIndex = Math.max(0, Math.min(index, images.length - 1));
+  state.galleryTitle = title;
+  renderPhotoGallery();
+  elements.photoGalleryDialog.showModal();
+}
+
+function renderPhotoGallery() {
+  const photo = state.galleryImages[state.galleryIndex];
+  if (!photo) {
+    return;
+  }
+
+  elements.galleryTitle.textContent = state.galleryTitle;
+  elements.galleryCount.textContent = `${state.galleryIndex + 1} de ${state.galleryImages.length}`;
+  elements.galleryImage.src = safeImagePath(photo.image_full_path || photo.image_path);
+  elements.galleryImage.alt = `Foto ${state.galleryIndex + 1} de ${state.galleryTitle}`;
+  elements.galleryPreviousButton.disabled = state.galleryImages.length < 2;
+  elements.galleryNextButton.disabled = state.galleryImages.length < 2;
+  elements.galleryThumbnails.replaceChildren();
+
+  state.galleryImages.forEach((image, index) => {
+    const button = document.createElement('button');
+    button.className = 'gallery-thumbnail';
+    button.type = 'button';
+    button.setAttribute('aria-label', `Mostrar foto ${index + 1} de ${state.galleryImages.length}`);
+    button.setAttribute('aria-pressed', String(index === state.galleryIndex));
+    const thumbnail = document.createElement('img');
+    thumbnail.src = safeImagePath(image.image_path);
+    thumbnail.alt = '';
+    button.append(thumbnail);
+    button.addEventListener('click', () => {
+      state.galleryIndex = index;
+      renderPhotoGallery();
+    });
+    elements.galleryThumbnails.append(button);
+  });
+}
+
+function moveGallery(delta) {
+  if (state.galleryImages.length < 2) {
+    return;
+  }
+  state.galleryIndex = (state.galleryIndex + delta + state.galleryImages.length)
+    % state.galleryImages.length;
+  renderPhotoGallery();
+}
+
 function openDetails(item) {
   state.selectedItem = item;
+  state.detailGalleryIndex = 0;
   elements.detailTitle.textContent = item.title;
   elements.detailContent.replaceChildren();
 
-  const imagePath = safeImagePath(item.image_path);
-  if (imagePath) {
-    const image = document.createElement('img');
-    image.className = 'detail-image';
-    image.src = imagePath;
-    image.alt = `Foto de ${item.title}`;
-    elements.detailContent.append(image);
+  const gallery = renderDetailGallery(item);
+  if (gallery) {
+    elements.detailContent.append(gallery);
   }
 
   const fields = document.createElement('dl');
@@ -716,7 +870,9 @@ async function saveItem(event) {
   }
 
   const item = state.selectedItem;
-  const fileSelected = elements.photoInput.files.length > 0;
+  const photosToUpload = state.newPhotos.slice();
+  const imagesToDelete = [...state.removedImageIds];
+  const photosChanged = photosToUpload.length > 0 || imagesToDelete.length > 0;
   elements.saveItemButton.disabled = true;
 
   try {
@@ -724,12 +880,47 @@ async function saveItem(event) {
       method: item ? 'PATCH' : 'POST',
       body: JSON.stringify(formPayload())
     });
+    state.selectedItem = result.data;
+    if (!item) {
+      document.querySelector('#editorTitle').textContent = 'Editar item';
+      elements.saveItemButton.textContent = 'Salvar alterações';
+    }
+
+    try {
+      for (const imageId of imagesToDelete) {
+        const deletion = await api(`/api/items/${result.data.id}/images/${imageId}`, {
+          method: 'DELETE'
+        });
+        state.selectedItem = deletion.data;
+        state.removedImageIds.delete(imageId);
+        renderPhotoEditor();
+      }
+
+      if (photosToUpload.length > 0) {
+        const upload = new FormData();
+        for (const photo of photosToUpload) {
+          upload.append('images[]', photo.file, photo.file.name);
+        }
+        const imageResult = await api(`/api/items/${result.data.id}/images`, {
+          method: 'POST',
+          body: upload
+        });
+        state.selectedItem = imageResult.data;
+        clearNewPhotos();
+        renderPhotoEditor();
+      }
+    } catch (error) {
+      elements.formError.textContent = `Os dados do item foram salvos, mas as fotos não foram atualizadas: ${error.message} Tente salvar novamente para repetir as operações pendentes.`;
+      elements.formError.hidden = false;
+      return;
+    }
+
     elements.editorDialog.close();
     resetForm();
     state.selectedItem = null;
     await loadItems();
-    showToast(fileSelected
-      ? 'Item salvo. A foto foi pré-visualizada, mas ainda não foi enviada ao servidor.'
+    showToast(photosChanged
+      ? 'Item e fotos salvos com sucesso.'
       : 'Item salvo com sucesso.');
   } catch (error) {
     elements.formError.textContent = error.message;
@@ -805,25 +996,111 @@ async function createReference(kind) {
   }
 }
 
-function changePhotoPreview() {
-  const file = elements.photoInput.files[0];
-  if (state.photoUrl) {
-    URL.revokeObjectURL(state.photoUrl);
-    state.photoUrl = null;
+function activePhotoCount() {
+  const savedPhotos = state.selectedItem?.images || [];
+  return savedPhotos.filter((photo) => !state.removedImageIds.has(Number(photo.id))).length
+    + state.newPhotos.length;
+}
+
+function clearNewPhotos() {
+  for (const photo of state.newPhotos) {
+    URL.revokeObjectURL(photo.url);
   }
-  if (!file) {
-    elements.photoPreview.hidden = true;
-    return;
-  }
-  if (!file.type.startsWith('image/')) {
-    elements.photoInput.value = '';
-    showToast('Escolha um arquivo de imagem.');
-    return;
+  state.newPhotos = [];
+  elements.photoInput.value = '';
+}
+
+function appendPhotoTile(source, label, actionLabel, action) {
+  const tile = document.createElement('div');
+  tile.className = 'photo-tile';
+  const image = document.createElement('img');
+  image.src = source;
+  image.alt = label;
+  const photoLabel = document.createElement('span');
+  photoLabel.className = 'photo-tile-label';
+  photoLabel.textContent = label;
+  const button = document.createElement('button');
+  button.className = 'button button-quiet';
+  button.type = 'button';
+  button.textContent = actionLabel;
+  button.addEventListener('click', action);
+  tile.append(image, photoLabel, button);
+  elements.photoPreview.append(tile);
+
+  return tile;
+}
+
+function renderPhotoEditor() {
+  const savedPhotos = state.selectedItem?.images || [];
+  elements.photoPreview.replaceChildren();
+
+  for (const photo of savedPhotos) {
+    const imageId = Number(photo.id);
+    const isRemoving = state.removedImageIds.has(imageId);
+    const tile = appendPhotoTile(
+      safeImagePath(photo.image_path),
+      `Foto ${photo.position}`,
+      isRemoving ? 'Desfazer' : 'Remover',
+      () => {
+        if (isRemoving) {
+          if (activePhotoCount() >= MAX_PHOTOS_PER_ITEM) {
+            showToast('Remova outra foto antes de restaurar esta.');
+            return;
+          }
+          state.removedImageIds.delete(imageId);
+        } else {
+          state.removedImageIds.add(imageId);
+        }
+        renderPhotoEditor();
+      }
+    );
+    if (isRemoving) {
+      tile.classList.add('is-removing');
+    }
   }
 
-  state.photoUrl = URL.createObjectURL(file);
-  elements.photoPreviewImage.src = state.photoUrl;
-  elements.photoPreview.hidden = false;
+  state.newPhotos.forEach((photo, index) => {
+    appendPhotoTile(photo.url, `Nova foto ${index + 1}`, 'Remover', () => {
+      URL.revokeObjectURL(photo.url);
+      state.newPhotos.splice(index, 1);
+      renderPhotoEditor();
+    });
+  });
+
+  const count = activePhotoCount();
+  const available = MAX_PHOTOS_PER_ITEM - count;
+  elements.photoCount.textContent = available > 0
+    ? `${count} de ${MAX_PHOTOS_PER_ITEM} fotos. Você pode adicionar mais ${available}.`
+    : `${count} de ${MAX_PHOTOS_PER_ITEM} fotos. Remova uma para adicionar outra.`;
+  elements.photoInput.disabled = state.offline || !navigator.onLine || available <= 0;
+  elements.photoPreview.hidden = elements.photoPreview.childElementCount === 0;
+}
+
+function handlePhotoSelection() {
+  const selectedFiles = Array.from(elements.photoInput.files);
+  elements.photoInput.value = '';
+  let warning = '';
+
+  for (const file of selectedFiles) {
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      warning = 'Use imagens JPEG, PNG ou WebP.';
+      continue;
+    }
+    if (file.size > 8 * 1024 * 1024) {
+      warning = 'Cada foto deve ter no máximo 8 MB.';
+      continue;
+    }
+    if (activePhotoCount() >= MAX_PHOTOS_PER_ITEM) {
+      warning = 'Cada item pode ter no máximo 5 fotos.';
+      break;
+    }
+    state.newPhotos.push({ file, url: URL.createObjectURL(file) });
+  }
+
+  renderPhotoEditor();
+  if (warning) {
+    showToast(warning);
+  }
 }
 
 function closeEditor() {
@@ -1076,10 +1353,35 @@ elements.editItemButton.addEventListener('click', () => {
   elements.detailDialog.close();
   openEditor(item);
 });
-elements.photoInput.addEventListener('change', changePhotoPreview);
-document.querySelector('#removePhotoButton').addEventListener('click', () => {
-  elements.photoInput.value = '';
-  changePhotoPreview();
+elements.photoInput.addEventListener('change', handlePhotoSelection);
+elements.galleryCloseButton.addEventListener('click', () => elements.photoGalleryDialog.close());
+elements.galleryPreviousButton.addEventListener('click', () => moveGallery(-1));
+elements.galleryNextButton.addEventListener('click', () => moveGallery(1));
+elements.photoGalleryDialog.addEventListener('keydown', (event) => {
+  if (event.key === 'ArrowLeft') {
+    event.preventDefault();
+    moveGallery(-1);
+  } else if (event.key === 'ArrowRight') {
+    event.preventDefault();
+    moveGallery(1);
+  }
+});
+let galleryPointerStartX = null;
+elements.galleryStage.addEventListener('pointerdown', (event) => {
+  galleryPointerStartX = event.pointerType === 'touch' ? event.clientX : null;
+});
+elements.galleryStage.addEventListener('pointerup', (event) => {
+  if (galleryPointerStartX === null) {
+    return;
+  }
+  const distance = event.clientX - galleryPointerStartX;
+  galleryPointerStartX = null;
+  if (Math.abs(distance) > 48) {
+    moveGallery(distance < 0 ? 1 : -1);
+  }
+});
+elements.galleryStage.addEventListener('pointercancel', () => {
+  galleryPointerStartX = null;
 });
 document.querySelectorAll('[data-close-editor]').forEach((button) => {
   button.addEventListener('click', closeEditor);
@@ -1097,9 +1399,8 @@ elements.nextPageButton.addEventListener('click', () => {
   state.page += 1;
   updateItemsSoon(false);
 });
-elements.photoPreviewImage.addEventListener('error', () => {
-  elements.photoPreview.hidden = true;
-  showToast('Não foi possível abrir esta imagem.');
+elements.galleryImage.addEventListener('error', () => {
+  showToast('Não foi possível abrir esta foto.');
 });
 window.addEventListener('online', () => {
   state.offline = false;

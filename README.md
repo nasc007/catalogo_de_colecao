@@ -9,12 +9,14 @@ PWA responsivo para catalogar e consultar itens de uma coleção, com API REST e
 - Criação rápida de categorias e locais pela interface.
 - Alternância entre visualização em grade e lista.
 - PWA instalável, cache da interface e consulta dos últimos dados salvos quando estiver offline.
+- Galeria de até cinco fotos por item, com miniaturas, navegação e visualização ampliada; imagens privadas otimizadas para WebP.
 - Cadastro e login por e-mail/senha; login Google opcional.
 - Coleções, categorias e locais isolados por usuário, com sessão segura e proteção CSRF.
 
 ## Requisitos
 
 - PHP 8.2 ou superior, com `pdo_mysql`.
+- Extensões PHP `fileinfo` e `gd` com suporte a WebP.
 - Composer 2.
 - MySQL 8.0.16 ou superior.
 - Apache com PHP e `mod_rewrite` para publicação no Apache. O servidor PHP integrado pode ser usado no desenvolvimento.
@@ -55,6 +57,8 @@ php -r "echo bin2hex(random_bytes(32)), PHP_EOL;"
 
 Em produção, use HTTPS, `APP_DEBUG=false` e `SESSION_COOKIE_SECURE=true`. Restrinja `CORS_ALLOWED_ORIGINS` às origens confiáveis.
 
+Ative `extension=fileinfo` e `extension=gd` no `php.ini` usado pelo servidor e reinicie o PHP/Apache. O GD precisa oferecer suporte a WebP. Configure `upload_max_filesize=8M`, `max_file_uploads=5` e `post_max_size=42M` ou valores maiores para permitir o envio simultâneo de cinco fotos.
+
 Crie o banco e importe o esquema **uma única vez**, em uma base vazia:
 
 ```sql
@@ -78,6 +82,12 @@ cmd /c "mysql -u SEU_USUARIO -p catalogo < sql\002_multi_user_auth.sql"
 ```
 
 A migração adiciona `users`, limites de tentativas e vínculos de propriedade. Ela pressupõe as tabelas originais vazias; se já houver registros, não a execute antes de definir e aplicar um plano explícito de atribuição de proprietário.
+
+Se o banco já usa a migração multiusuário e a tabela `items` ainda tem a coluna `image_path`, faça um backup e aplique **uma única vez** `sql\003_item_galleries.sql`. Ela transfere o caminho da foto atual para `item_images` antes de remover a coluna antiga; os arquivos armazenados não são movidos nem excluídos. Não execute essa migração em um banco criado com o esquema atualizado de `sql\001_initial_schema.sql`.
+
+```powershell
+cmd /c "mysql -u SEU_USUARIO -p catalogo < sql\003_item_galleries.sql"
+```
 
 Para habilitar login Google, crie um OAuth Client ID do tipo Web no Google Cloud Console, inclua a origem HTTPS do PWA em “Authorized JavaScript origins” e defina `GOOGLE_CLIENT_ID` no `.env`. Sem esse valor, o login com e-mail/senha continua disponível. Não é necessário armazenar um Client Secret no servidor para esse fluxo.
 
@@ -137,6 +147,9 @@ Mantenha o cookie recebido em `GET /api/auth/csrf` e envie o valor de `data.csrf
 | `PUT` | `/api/items/{id}` | Substitui os dados editáveis do item |
 | `PATCH` | `/api/items/{id}` | Atualiza parcialmente um item |
 | `DELETE` | `/api/items/{id}` | Remove um item |
+| `GET` | `/api/items/{id}/images/{imageId}?variant=thumbnail` | Exibe a miniatura ou a imagem otimizada (`variant=full`) |
+| `POST` | `/api/items/{id}/images` | Envia fotos (`multipart/form-data`, campos `images[]`; até cinco por item) |
+| `DELETE` | `/api/items/{id}/images/{imageId}` | Remove uma foto do item |
 | `GET` | `/api/categories` | Lista categorias |
 | `POST` | `/api/categories` | Cria uma categoria |
 | `GET` | `/api/locations` | Lista locais |
@@ -198,11 +211,11 @@ public/                 Raiz pública do PWA e ponto de entrada da API
   assets/               CSS, JavaScript e ícones
 src/                    API Slim: Controllers, Services, Repositories e middleware
 sql/                    Esquema inicial do MySQL
-storage/uploads/        Diretório reservado para arquivos enviados
+storage/uploads/        Fotos WebP privadas, fora da raiz pública
 ```
 
 ## Modo offline e limitações
 
 O service worker mantém a interface disponível e o navegador guarda localmente os últimos dados recebidos por conta. Um usuário que já entrou nesse navegador pode consultar seus últimos dados salvos quando estiver offline; operações de escrita ficam desabilitadas e não são sincronizadas depois.
 
-A seleção de foto oferece pré-visualização local, mas o servidor ainda não recebe nem processa imagens. Histórico de alterações também não está implementado. Consulte [docs/future-work.md](docs/future-work.md) para as pendências.
+A seleção permite até cinco fotos por item, em envios de uma ou mais fotos. Cada arquivo deve ser JPEG, PNG ou WebP de até 8 MB. O servidor valida o conteúdo, limita a imagem a 12 megapixels e gera versões WebP de até 1920 px e thumbnails de até 480 px. Os arquivos ficam em `storage/uploads/`, fora da raiz pública; o banco guarda somente os caminhos privados. A API só entrega imagens a quem possui o item. Histórico de alterações e limites por plano ainda não estão implementados. Consulte [docs/future-work.md](docs/future-work.md) para as pendências.

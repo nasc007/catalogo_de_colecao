@@ -4,6 +4,8 @@
     "type": "project",
     "require": {
         "php": "^8.2",
+        "ext-fileinfo": "*",
+        "ext-gd": "*",
         "ext-pdo_mysql": "*",
         "firebase/php-jwt": "^7.0",
         "google/auth": "^1.55",

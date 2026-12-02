@@ -1,4 +1,4 @@
-const CACHE_NAME = 'colecao-shell-v7';
+const CACHE_NAME = 'colecao-shell-v9';
 const APP_SHELL = [
   '/',
   '/index.html',

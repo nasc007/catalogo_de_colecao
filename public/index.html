@@ -237,14 +237,12 @@
         </details>
 
         <label class="form-field form-field-wide">
-          <span>Foto (câmera ou galeria)</span>
-          <input id="photoInput" type="file" accept="image/*" capture="environment">
-          <span class="field-help">A prévia é local. O envio e armazenamento da foto serão habilitados junto ao endpoint de imagens.</span>
+          <span>Fotos do item</span>
+          <input id="photoInput" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" multiple>
+          <span class="field-help">Adicione até 5 fotos por item. JPEG, PNG ou WebP; até 8 MB por foto.</span>
+          <span class="field-help" id="photoCount"></span>
         </label>
-        <div class="photo-preview form-field-wide" id="photoPreview" hidden>
-          <img id="photoPreviewImage" alt="Prévia da foto selecionada">
-          <button class="button button-quiet" id="removePhotoButton" type="button">Remover foto</button>
-        </div>
+        <div class="photo-previews form-field-wide" id="photoPreview" aria-label="Fotos do item" hidden></div>
       </div>
 
       <p class="form-error" id="formError" role="alert" hidden></p>
@@ -271,6 +269,27 @@
         <button class="button button-quiet" type="button" data-close-detail>Fechar</button>
         <button class="button button-primary" id="editItemButton" type="button">Editar</button>
       </div>
+    </div>
+  </dialog>
+
+  <dialog class="gallery-dialog" id="photoGalleryDialog" aria-labelledby="galleryTitle">
+    <div class="gallery-dialog-content">
+      <header class="gallery-header">
+        <div>
+          <p class="eyebrow">GALERIA DO ITEM</p>
+          <h2 id="galleryTitle"></h2>
+        </div>
+        <div class="gallery-header-actions">
+          <span id="galleryCount" aria-live="polite"></span>
+          <button class="icon-button" id="galleryCloseButton" type="button" aria-label="Fechar galeria">×</button>
+        </div>
+      </header>
+      <div class="gallery-stage" id="galleryStage">
+        <button class="gallery-arrow" id="galleryPreviousButton" type="button" aria-label="Foto anterior">‹</button>
+        <img id="galleryImage" alt="">
+        <button class="gallery-arrow" id="galleryNextButton" type="button" aria-label="Próxima foto">›</button>
+      </div>
+      <div class="gallery-thumbnails" id="galleryThumbnails" role="group" aria-label="Selecionar foto"></div>
     </div>
   </dialog>
 
